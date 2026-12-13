@@ -1,27 +1,14 @@
-"""College Management System (CMS) desktop application shell."""
+"""College Management System desktop application using only standard Tkinter."""
 
-import sys
+from __future__ import annotations
+
+import queue
 import threading
-
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
-from PySide6.QtWidgets import (
-    QApplication,
-    QFrame,
-    QGraphicsDropShadowEffect,
-    QGridLayout,
-    QHBoxLayout,
-    QLabel,
-    QMainWindow,
-    QPushButton,
-    QScrollArea,
-    QSizePolicy,
-    QStackedWidget,
-    QVBoxLayout,
-    QWidget,
-)
+import tkinter as tk
+from tkinter import ttk
 
 from db import check_connection
+
 
 MODULES = (
     {
@@ -35,14 +22,7 @@ MODULES = (
         "highlights": ("Weekly Grids", "Faculty Slots", "Room Sync"),
         "cta": "Open Generator",
         "accent": "#4F46E5",
-        "accent_hover": "#4338CA",
-        "btn_bg": "#4F46E5",
-        "btn_hover": "#4338CA",
-        "pill_fg": "#3730A3",
-        "pill_border": "#C7D2FE",
-        "tint": "#E8ECFA",
-        "hover_bg": "#FCFDFE",
-        "icon": "calendar",
+        "icon": "▦",
     },
     {
         "key": "question_paper",
@@ -55,629 +35,534 @@ MODULES = (
         "highlights": ("Blueprints", "Mark Splits", "Paper Sets"),
         "cta": "Open Generator",
         "accent": "#0D9488",
-        "accent_hover": "#0F766E",
-        "btn_bg": "#0D9488",
-        "btn_hover": "#0F766E",
-        "pill_fg": "#115E59",
-        "pill_border": "#A7E3DC",
-        "tint": "#E2F3F0",
-        "hover_bg": "#FBFDFF",
-        "icon": "document",
+        "icon": "▤",
     },
 )
 
 MODULE_BY_KEY = {module["key"]: module for module in MODULES}
 
-APP_STYLESHEET = """
-QMainWindow, #AppStage {
-    background: qlineargradient(
-        x1: 0, y1: 0, x2: 0, y2: 1,
-        stop: 0 #ECEFF5,
-        stop: 1 #E4E9F2
-    );
+COLORS = {
+    "background": "#E9EDF4",
+    "surface": "#FFFFFF",
+    "surface_alt": "#F1F4F9",
+    "text": "#1E293B",
+    "muted": "#64748B",
+    "border": "#D6DFEC",
+    "primary": "#4F46E5",
+    "success": "#059669",
+    "warning": "#D97706",
 }
-#TopBar {
-    background-color: #F4F6FA;
-    border-bottom: 1px solid #D8E0EC;
-}
-#BrandTitle {
-    color: #1E293B;
-    font-size: 15px;
-    font-weight: 700;
-}
-#BrandSubtitle {
-    color: #64748B;
-    font-size: 12px;
-}
-#EyebrowPill {
-    background-color: #E2E7F7;
-    color: #3730A3;
-    border: 1px solid #C7D2FE;
-    border-radius: 10px;
-    padding: 4px 10px;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.6px;
-}
-#HeroTitle {
-    color: #1E293B;
-    font-size: 28px;
-    font-weight: 700;
-}
-#HeroSubtitle {
-    color: #526075;
-    font-size: 14px;
-}
-#BackButton {
-    background-color: #F5F7FB;
-    color: #1E293B;
-    border: 1px solid #CBD5E1;
-    border-radius: 10px;
-    padding: 8px 16px;
-    font-size: 13px;
-    font-weight: 600;
-}
-#BackButton:hover {
-    background-color: #EAEFF7;
-    border-color: #94A3B8;
-}
-#PlaceholderPanel {
-    background-color: #F7F9FC;
-    border: 1px solid #D6DFEC;
-    border-radius: 20px;
-}
-#SectionTitle {
-    color: #64748B;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.7px;
-}
-QScrollArea#DashboardScroll, #DashboardViewport {
-    background: transparent;
-    border: none;
-}
-QScrollBar:vertical {
-    background: transparent;
-    width: 8px;
-    margin: 6px 2px 6px 0;
-}
-QScrollBar::handle:vertical {
-    background: #CBD5E1;
-    border-radius: 4px;
-    min-height: 32px;
-}
-QScrollBar::handle:vertical:hover {
-    background: #94A3B8;
-}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-    height: 0;
-}
-#DbStatusBar {
-    background-color: #F4F6FA;
-    border-top: 1px solid #D8E0EC;
-}
-#DbRetryButton {
-    background-color: transparent;
-    color: #4F46E5;
-    border: none;
-    font-size: 12px;
-    font-weight: 600;
-    padding: 2px 6px;
-}
-#DbRetryButton:hover {
-    color: #3730A3;
-    text-decoration: underline;
-}
-"""
 
 
-def make_shadow(blur: int = 26, y_offset: int = 6, alpha: int = 20) -> QGraphicsDropShadowEffect:
-    """Create a soft elevation shadow for paled light card surfaces."""
-    shadow = QGraphicsDropShadowEffect()
-    shadow.setBlurRadius(blur)
-    shadow.setOffset(0, y_offset)
-    shadow.setColor(QColor(15, 23, 42, alpha))
-    return shadow
+class ModuleCard(ttk.Frame):
+    """A standard-Tkinter dashboard card for a CMS module."""
 
-
-class VectorIcon(QWidget):
-    """Crisp anti-aliased vector badge for brand and module cards."""
-
-    def __init__(self, kind: str, accent: str, tint: str, size: int = 52) -> None:
-        super().__init__()
-        self.kind = kind
-        self.accent = QColor(accent)
-        self.tint = QColor(tint)
-        self.setFixedSize(size, size)
-
-    def paintEvent(self, _event) -> None:
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-        rect = QRectF(0, 0, self.width(), self.height())
-        if self.kind == "brand":
-            grad = QLinearGradient(0, 0, self.width(), self.height())
-            grad.setColorAt(0.0, QColor("#6366F1"))
-            grad.setColorAt(1.0, QColor("#4F46E5"))
-            painter.setBrush(grad)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.drawRoundedRect(rect, 11, 11)
-            painter.setPen(QColor("#FFFFFF"))
-            painter.setFont(QFont("Segoe UI", 13, QFont.Weight.Bold))
-            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "C")
-            return
-
-        painter.setBrush(self.tint)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawRoundedRect(rect, 14, 14)
-
-        cx = self.width() / 2
-        cy = self.height() / 2
-        pen = QPen(self.accent, 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-        painter.setPen(pen)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-
-        if self.kind == "calendar":
-            painter.drawRoundedRect(QRectF(cx - 11, cy - 9, 22, 20), 4, 4)
-            painter.drawLine(QPointF(cx - 11, cy - 2), QPointF(cx + 11, cy - 2))
-            painter.drawLine(QPointF(cx - 5, cy - 12), QPointF(cx - 5, cy - 7))
-            painter.drawLine(QPointF(cx + 5, cy - 12), QPointF(cx + 5, cy - 7))
-            thin = QPen(self.accent, 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-            painter.setPen(thin)
-            painter.drawLine(QPointF(cx - 3.5, cy - 2), QPointF(cx - 3.5, cy + 11))
-            painter.drawLine(QPointF(cx + 3.5, cy - 2), QPointF(cx + 3.5, cy + 11))
-            painter.drawLine(QPointF(cx - 11, cy + 4.5), QPointF(cx + 11, cy + 4.5))
-        else:
-            painter.drawRoundedRect(QRectF(cx - 9, cy - 12, 18, 24), 3.5, 3.5)
-            painter.drawLine(QPointF(cx - 5, cy - 5), QPointF(cx + 5, cy - 5))
-            painter.drawLine(QPointF(cx - 5, cy), QPointF(cx + 5, cy))
-            painter.drawLine(QPointF(cx - 5, cy + 5), QPointF(cx + 2, cy + 5))
-
-
-class ModuleCard(QFrame):
-    """Interactive card widget representing one generator module."""
-
-    clicked = Signal(str)
-
-    def __init__(self, module: dict) -> None:
-        super().__init__()
+    def __init__(self, master, module: dict, on_open) -> None:
+        super().__init__(master, style="Card.TFrame", padding=20)
         self.module = module
-        self.setObjectName("ModuleCard")
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        self.setGraphicsEffect(make_shadow(blur=24, y_offset=6, alpha=18))
-        self.installEventFilter(self)
+        self.on_open = on_open
+        self.columnconfigure(0, weight=1)
 
-        self._apply_card_style(hovered=False)
+        header = ttk.Frame(self, style="Card.TFrame")
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 15))
+        header.columnconfigure(1, weight=1)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 28, 28, 24)
-        layout.setSpacing(0)
-
-        top_row = QHBoxLayout()
-        top_row.setSpacing(12)
-        top_row.addWidget(VectorIcon(module["icon"], module["accent"], module["tint"], size=52))
-        top_row.addStretch(1)
-
-        cat_pill = QLabel(module["category"])
-        cat_pill.setStyleSheet(
-            f"background-color: {module['tint']};"
-            f"color: {module['pill_fg']};"
-            f"border: 1px solid {module['pill_border']};"
-            "border-radius: 11px;"
-            "padding: 5px 11px;"
-            "font-size: 10px;"
-            "font-weight: 700;"
-            "letter-spacing: 0.5px;"
+        icon = tk.Label(
+            header,
+            text=module["icon"],
+            width=3,
+            height=1,
+            bg="#E8ECFA" if module["key"] == "timetable" else "#E2F3F0",
+            fg=module["accent"],
+            font=("Segoe UI", 21, "bold"),
+            padx=7,
+            pady=7,
         )
-        top_row.addWidget(cat_pill, alignment=Qt.AlignmentFlag.AlignTop)
-        layout.addLayout(top_row)
+        icon.grid(row=0, column=0, sticky="w")
 
-        layout.addSpacing(22)
-
-        title = QLabel(module["title"])
-        title.setStyleSheet("color: #1E293B; font-size: 21px; font-weight: 700;")
-        layout.addWidget(title)
-
-        layout.addSpacing(8)
-
-        desc = QLabel(module["description"])
-        desc.setWordWrap(True)
-        desc.setStyleSheet("color: #526075; font-size: 13px; line-height: 1.45;")
-        desc.setMinimumHeight(44)
-        layout.addWidget(desc)
-
-        layout.addSpacing(18)
-
-        chips_row = QHBoxLayout()
-        chips_row.setSpacing(8)
-        for tag in module["highlights"]:
-            chip = QLabel(tag)
-            chip.setStyleSheet(
-                "background-color: #EDF1F7;"
-                "color: #334155;"
-                "border: 1px solid #D8E0EC;"
-                "border-radius: 8px;"
-                "padding: 4px 10px;"
-                "font-size: 11px;"
-                "font-weight: 600;"
-            )
-            chips_row.addWidget(chip)
-        chips_row.addStretch(1)
-        layout.addLayout(chips_row)
-
-        layout.addSpacing(22)
-
-        divider = QFrame()
-        divider.setFixedHeight(1)
-        divider.setStyleSheet("background-color: #E2E8F0;")
-        layout.addWidget(divider)
-
-        layout.addSpacing(18)
-
-        footer = QHBoxLayout()
-        status = QLabel("Module ready")
-        status.setStyleSheet("color: #64748B; font-size: 12px; font-weight: 500;")
-        footer.addWidget(status)
-        footer.addStretch(1)
-
-        cta = QPushButton(f"{module['cta']}  \u2192")
-        cta.setCursor(Qt.CursorShape.PointingHandCursor)
-        cta.setStyleSheet(
-            f"QPushButton {{"
-            f"  background-color: {module['btn_bg']};"
-            f"  color: #FFFFFF;"
-            f"  border: none;"
-            f"  border-radius: 10px;"
-            f"  padding: 10px 18px;"
-            f"  font-size: 13px;"
-            f"  font-weight: 600;"
-            f"}}"
-            f"QPushButton:hover {{"
-            f"  background-color: {module['btn_hover']};"
-            f"}}"
+        category = tk.Label(
+            header,
+            text=module["category"],
+            bg="#E8ECFA" if module["key"] == "timetable" else "#E2F3F0",
+            fg=module["accent"],
+            font=("Segoe UI", 8, "bold"),
+            padx=10,
+            pady=6,
         )
-        cta.clicked.connect(lambda: self.clicked.emit(self.module["key"]))
-        footer.addWidget(cta)
-        layout.addLayout(footer)
+        category.grid(row=0, column=1, sticky="e", padx=(8, 0))
 
-    def _apply_card_style(self, hovered: bool) -> None:
-        border = self.module["accent"] if hovered else "#D6DFEC"
-        bg = self.module["hover_bg"] if hovered else "#F7F9FC"
-        width = 2 if hovered else 1
-        self.setStyleSheet(
-            f"#ModuleCard {{"
-            f"  background-color: {bg};"
-            f"  border: {width}px solid {border};"
-            f"  border-radius: 20px;"
-            f"}}"
+        ttk.Label(
+            self,
+            text=module["title"],
+            style="CardTitle.TLabel",
+        ).grid(row=1, column=0, sticky="w")
+
+        description = ttk.Label(
+            self,
+            text=module["description"],
+            style="CardDescription.TLabel",
+            wraplength=410,
+            justify="left",
+        )
+        description.grid(row=2, column=0, sticky="ew", pady=(8, 16))
+
+        chips = ttk.Frame(self, style="Card.TFrame")
+        chips.grid(row=3, column=0, sticky="w")
+        for index, label in enumerate(module["highlights"]):
+            tk.Label(
+                chips,
+                text=label,
+                bg=COLORS["surface_alt"],
+                fg="#334155",
+                font=("Segoe UI", 8, "bold"),
+                padx=9,
+                pady=5,
+            ).grid(row=0, column=index, padx=(0, 7))
+
+        ttk.Separator(self, orient="horizontal").grid(
+            row=4, column=0, sticky="ew", pady=(18, 13)
         )
 
-    def eventFilter(self, watched, event) -> bool:
-        if watched is self:
-            if event.type() == QEvent.Type.Enter:
-                self._apply_card_style(hovered=True)
-                self.setGraphicsEffect(make_shadow(blur=32, y_offset=10, alpha=28))
-            elif event.type() == QEvent.Type.Leave:
-                self._apply_card_style(hovered=False)
-                self.setGraphicsEffect(make_shadow(blur=24, y_offset=6, alpha=18))
-            elif event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
-                self.clicked.emit(self.module["key"])
-        return super().eventFilter(watched, event)
+        footer = ttk.Frame(self, style="Card.TFrame")
+        footer.grid(row=5, column=0, sticky="ew")
+        footer.columnconfigure(0, weight=1)
+
+        ttk.Label(
+            footer,
+            text="Module ready",
+            style="Muted.TLabel",
+        ).grid(row=0, column=0, sticky="w")
+
+        button_style = (
+            "Primary.TButton"
+            if module["key"] == "timetable"
+            else "Teal.TButton"
+        )
+        ttk.Button(
+            footer,
+            text=f'{module["cta"]}  →',
+            style=button_style,
+            command=lambda: self.on_open(module["key"]),
+        ).grid(row=0, column=1, sticky="e")
 
 
-class CMSApp(QMainWindow):
-    """Main desktop window opening directly onto the module cards dashboard."""
-
-    _db_status_ready = Signal(bool, str)
+class CMSApp(tk.Tk):
+    """Main CMS window with a responsive standard-Tkinter dashboard."""
 
     def __init__(self, db_checker=check_connection) -> None:
         super().__init__()
-        self.setWindowTitle("College Management System")
-        self.resize(1060, 680)
-        self.setMinimumSize(560, 520)
-        self.setStyleSheet(APP_STYLESHEET)
-        self._center_on_screen()
+        self.title("College Management System")
+        self.geometry("1060x700")
+        self.minsize(560, 540)
+        self.configure(bg=COLORS["background"])
 
-        self.active_view = ""
+        self.active_view = "dashboard"
         self.cards: list[ModuleCard] = []
-        self._page_indices: dict[str, int] = {}
-        self._grid_cols = 0
         self._db_checker = db_checker
+        self._db_results: queue.Queue[tuple[bool, str]] = queue.Queue()
         self._db_checking = False
-        self._db_status_ready.connect(self._on_db_status)
+        self._resize_job = None
+        self._grid_columns = 0
 
-        root = QWidget()
-        root.setObjectName("AppStage")
-        self.setCentralWidget(root)
-
-        root_layout = QVBoxLayout(root)
-        root_layout.setContentsMargins(0, 0, 0, 0)
-        root_layout.setSpacing(0)
-
-        root_layout.addWidget(self._build_topbar())
-
-        self.stack = QStackedWidget()
-        root_layout.addWidget(self.stack, 1)
-
-        root_layout.addWidget(self._build_db_statusbar())
-
-        self._page_indices["dashboard"] = self.stack.addWidget(self._build_dashboard_page())
-        for module in MODULES:
-            self._page_indices[module["key"]] = self.stack.addWidget(self._build_module_page(module))
-
+        self._configure_styles()
+        self._build_shell()
+        self._build_dashboard()
         self.show_dashboard()
         self.refresh_db_status()
 
-    def _center_on_screen(self) -> None:
-        screen = self.screen() or QApplication.primaryScreen()
-        if screen is None:
-            return
-        geo = screen.availableGeometry()
-        frame = self.frameGeometry()
-        frame.moveCenter(geo.center())
-        self.move(frame.topLeft())
+    def _configure_styles(self) -> None:
+        style = ttk.Style(self)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
 
-    def _build_topbar(self) -> QFrame:
-        topbar = QFrame()
-        topbar.setObjectName("TopBar")
-        layout = QHBoxLayout(topbar)
-        layout.setContentsMargins(36, 14, 36, 14)
-
-        layout.addWidget(VectorIcon("brand", "#4F46E5", "#E8ECFA", size=38))
-        layout.addSpacing(12)
-
-        brand_col = QVBoxLayout()
-        brand_col.setSpacing(1)
-        brand_title = QLabel("College Management System")
-        brand_title.setObjectName("BrandTitle")
-        brand_subtitle = QLabel("Academic Operations Suite")
-        brand_subtitle.setObjectName("BrandSubtitle")
-        brand_col.addWidget(brand_title)
-        brand_col.addWidget(brand_subtitle)
-        layout.addLayout(brand_col)
-
-        layout.addStretch(1)
-        return topbar
-
-    def _build_db_statusbar(self) -> QFrame:
-        bar = QFrame()
-        bar.setObjectName("DbStatusBar")
-        layout = QHBoxLayout(bar)
-        layout.setContentsMargins(36, 8, 36, 8)
-
-        self.db_dot = QLabel("\u25cf")
-        self.db_dot.setStyleSheet("color: #94A3B8; font-size: 10px;")
-        layout.addWidget(self.db_dot)
-        layout.addSpacing(8)
-
-        self.db_status_label = QLabel("PostgreSQL: Checking...")
-        self.db_status_label.setStyleSheet("color: #64748B; font-size: 12px;")
-        layout.addWidget(self.db_status_label, 1)
-
-        self.db_retry_btn = QPushButton("Reconnect")
-        self.db_retry_btn.setObjectName("DbRetryButton")
-        self.db_retry_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.db_retry_btn.clicked.connect(self.refresh_db_status)
-        layout.addWidget(self.db_retry_btn)
-        return bar
-
-    def refresh_db_status(self) -> None:
-        """Check PostgreSQL connectivity off the UI thread."""
-        if self._db_checking:
-            return
-        self._db_checking = True
-        self.db_dot.setStyleSheet("color: #94A3B8; font-size: 10px;")
-        self.db_status_label.setText("PostgreSQL: Checking...")
-        self.db_retry_btn.setEnabled(False)
-
-        def _worker() -> None:
-            ok, message = self._db_checker()
-            self._db_status_ready.emit(ok, message)
-
-        threading.Thread(target=_worker, daemon=True).start()
-
-    def _on_db_status(self, ok: bool, message: str) -> None:
-        self._db_checking = False
-        self.db_retry_btn.setEnabled(True)
-        dot_color = "#10B981" if ok else "#D97706"
-        text_color = "#334155" if ok else "#64748B"
-        self.db_dot.setStyleSheet(f"color: {dot_color}; font-size: 10px;")
-        self.db_status_label.setStyleSheet(f"color: {text_color}; font-size: 12px;")
-        self.db_status_label.setText(f"PostgreSQL: {message}")
-
-    def _build_dashboard_page(self) -> QWidget:
-        scroll = QScrollArea()
-        scroll.setObjectName("DashboardScroll")
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-
-        viewport_container = QWidget()
-        viewport_container.setObjectName("DashboardViewport")
-        outer = QVBoxLayout(viewport_container)
-        outer.setContentsMargins(48, 36, 48, 44)
-        outer.setSpacing(0)
-        outer.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
-
-        content = QWidget()
-        content.setMaximumWidth(1080)
-        content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(0, 0, 0, 0)
-        content_layout.setSpacing(0)
-
-        eyebrow = QLabel("ACADEMIC DASHBOARD")
-        eyebrow.setObjectName("EyebrowPill")
-        content_layout.addWidget(eyebrow, alignment=Qt.AlignmentFlag.AlignLeft)
-        content_layout.addSpacing(12)
-
-        hero_title = QLabel("Choose a workspace to begin")
-        hero_title.setObjectName("HeroTitle")
-        content_layout.addWidget(hero_title)
-        content_layout.addSpacing(6)
-
-        hero_sub = QLabel(
-            "Select a module below to open its workspace."
+        style.configure("TFrame", background=COLORS["background"])
+        style.configure(
+            "Card.TFrame",
+            background=COLORS["surface"],
+            relief="solid",
+            borderwidth=1,
+            bordercolor=COLORS["border"],
         )
-        hero_sub.setObjectName("HeroSubtitle")
-        content_layout.addWidget(hero_sub)
-        content_layout.addSpacing(26)
+        style.configure(
+            "TLabel",
+            background=COLORS["background"],
+            foreground=COLORS["text"],
+            font=("Segoe UI", 10),
+        )
+        style.configure(
+            "CardTitle.TLabel",
+            background=COLORS["surface"],
+            foreground=COLORS["text"],
+            font=("Segoe UI", 16, "bold"),
+        )
+        style.configure(
+            "CardDescription.TLabel",
+            background=COLORS["surface"],
+            foreground="#526075",
+            font=("Segoe UI", 10),
+        )
+        style.configure(
+            "Muted.TLabel",
+            background=COLORS["surface"],
+            foreground=COLORS["muted"],
+            font=("Segoe UI", 9),
+        )
+        style.configure(
+            "Eyebrow.TLabel",
+            background="#E2E7F7",
+            foreground="#3730A3",
+            font=("Segoe UI", 8, "bold"),
+            padding=(10, 6),
+        )
+        style.configure(
+            "PageTitle.TLabel",
+            background=COLORS["background"],
+            foreground=COLORS["text"],
+            font=("Segoe UI", 22, "bold"),
+        )
+        style.configure(
+            "Primary.TButton",
+            background=COLORS["primary"],
+            foreground="#FFFFFF",
+            borderwidth=0,
+            padding=(13, 9),
+            font=("Segoe UI", 9, "bold"),
+        )
+        style.map(
+            "Primary.TButton",
+            background=[("active", "#4338CA"), ("disabled", "#A5B4FC")],
+            foreground=[("disabled", "#FFFFFF")],
+        )
+        style.configure(
+            "Teal.TButton",
+            background="#0D9488",
+            foreground="#FFFFFF",
+            borderwidth=0,
+            padding=(13, 9),
+            font=("Segoe UI", 9, "bold"),
+        )
+        style.map("Teal.TButton", background=[("active", "#0F766E")])
+        style.configure(
+            "Secondary.TButton",
+            background="#F5F7FB",
+            foreground=COLORS["text"],
+            borderwidth=1,
+            padding=(12, 8),
+            font=("Segoe UI", 9, "bold"),
+        )
+        style.map("Secondary.TButton", background=[("active", "#E7EBF3")])
+        style.configure(
+            "Status.TFrame",
+            background="#F4F6FA",
+        )
+        style.configure(
+            "Status.TLabel",
+            background="#F4F6FA",
+            foreground=COLORS["muted"],
+            font=("Segoe UI", 9),
+        )
 
-        section_row = QHBoxLayout()
-        section_title = QLabel("WORKSPACE MODULES")
-        section_title.setObjectName("SectionTitle")
-        section_row.addWidget(section_title)
-        section_row.addStretch(1)
-        content_layout.addLayout(section_row)
-        content_layout.addSpacing(12)
+    def _build_shell(self) -> None:
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
 
-        self._cards_grid = QGridLayout()
-        self._cards_grid.setSpacing(22)
+        topbar = tk.Frame(self, bg="#F4F6FA", height=72)
+        topbar.grid(row=0, column=0, sticky="ew")
+        topbar.grid_propagate(False)
+        topbar.columnconfigure(1, weight=1)
+
+        brand_icon = tk.Label(
+            topbar,
+            text="C",
+            bg=COLORS["primary"],
+            fg="#FFFFFF",
+            font=("Segoe UI", 19, "bold"),
+            width=2,
+            height=1,
+            padx=5,
+            pady=5,
+        )
+        brand_icon.grid(row=0, column=0, padx=(30, 12), pady=14)
+
+        brand_text = tk.Frame(topbar, bg="#F4F6FA")
+        brand_text.grid(row=0, column=1, sticky="w")
+        tk.Label(
+            brand_text,
+            text="College Management System",
+            bg="#F4F6FA",
+            fg=COLORS["text"],
+            font=("Segoe UI", 11, "bold"),
+        ).pack(anchor="w")
+        tk.Label(
+            brand_text,
+            text="Academic Operations Suite",
+            bg="#F4F6FA",
+            fg=COLORS["muted"],
+            font=("Segoe UI", 8),
+        ).pack(anchor="w")
+
+        self.content = ttk.Frame(self)
+        self.content.grid(row=1, column=0, sticky="nsew")
+        self.content.columnconfigure(0, weight=1)
+        self.content.rowconfigure(0, weight=1)
+
+        statusbar = ttk.Frame(self, style="Status.TFrame", height=38)
+        statusbar.grid(row=2, column=0, sticky="ew")
+        statusbar.grid_propagate(False)
+        statusbar.columnconfigure(1, weight=1)
+
+        self.db_dot = tk.Label(
+            statusbar,
+            text="●",
+            bg="#F4F6FA",
+            fg="#94A3B8",
+            font=("Segoe UI", 9),
+        )
+        self.db_dot.grid(row=0, column=0, padx=(30, 8), pady=8)
+
+        self.db_status_label = ttk.Label(
+            statusbar,
+            text="PostgreSQL: Checking...",
+            style="Status.TLabel",
+            anchor="w",
+        )
+        self.db_status_label.grid(row=0, column=1, sticky="w")
+
+        self.db_retry_btn = ttk.Button(
+            statusbar,
+            text="Reconnect",
+            style="Secondary.TButton",
+            command=self.refresh_db_status,
+        )
+        self.db_retry_btn.grid(row=0, column=2, padx=(8, 30), pady=4)
+
+    def _build_dashboard(self) -> None:
+        self.dashboard = ttk.Frame(self.content)
+        self.dashboard.columnconfigure(0, weight=1)
+        self.dashboard.rowconfigure(0, weight=1)
+
+        canvas = tk.Canvas(
+            self.dashboard,
+            background=COLORS["background"],
+            highlightthickness=0,
+            borderwidth=0,
+        )
+        scrollbar = ttk.Scrollbar(
+            self.dashboard,
+            orient="vertical",
+            command=canvas.yview,
+        )
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.grid(row=0, column=0, sticky="nsew")
+        scrollbar.grid(row=0, column=1, sticky="ns")
+
+        self.dashboard_canvas = canvas
+        self.dashboard_body = ttk.Frame(canvas)
+        self.dashboard_body.columnconfigure(0, weight=1)
+        self.dashboard_body.columnconfigure(1, weight=1)
+        self._dashboard_window = canvas.create_window(
+            (0, 0),
+            window=self.dashboard_body,
+            anchor="nw",
+        )
+
+        self.dashboard_body.bind(
+            "<Configure>",
+            lambda _event: canvas.configure(scrollregion=canvas.bbox("all")),
+        )
+        canvas.bind(
+            "<Configure>",
+            lambda event: canvas.itemconfigure(
+                self._dashboard_window, width=event.width
+            ),
+        )
+
+        body = self.dashboard_body
+        body.configure(padding=(38, 32, 38, 38))
+
+        ttk.Label(
+            body,
+            text="ACADEMIC DASHBOARD",
+            style="Eyebrow.TLabel",
+        ).grid(row=0, column=0, columnspan=2, sticky="w")
+
+        ttk.Label(
+            body,
+            text="Choose a workspace to begin",
+            style="PageTitle.TLabel",
+        ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(15, 4))
+
+        ttk.Label(
+            body,
+            text="Select a module below to open its workspace.",
+        ).grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 25))
+
+        ttk.Label(
+            body,
+            text="WORKSPACE MODULES",
+            foreground=COLORS["muted"],
+            font=("Segoe UI", 8, "bold"),
+        ).grid(row=3, column=0, columnspan=2, sticky="w", pady=(0, 12))
+
+        self.cards_container = ttk.Frame(body)
+        self.cards_container.grid(row=4, column=0, columnspan=2, sticky="ew")
+        self.cards_container.columnconfigure(0, weight=1, uniform="module_cards")
+        self.cards_container.columnconfigure(1, weight=1, uniform="module_cards")
+
         for module in MODULES:
-            card = ModuleCard(module)
-            card.clicked.connect(self.open_module)
-            self.cards.append(card)
+            self.cards.append(
+                ModuleCard(self.cards_container, module, self.open_module)
+            )
 
-        self._reflow_cards(self.width())
-        content_layout.addLayout(self._cards_grid)
-        outer.addWidget(content)
-        outer.addStretch(1)
+        self.after_idle(self._reflow_cards)
+        self.bind("<Configure>", self._on_window_resize)
 
-        scroll.setWidget(viewport_container)
-        return scroll
-
-    def _reflow_cards(self, width: int) -> None:
-        if width < 760:
-            cols = 1
-        elif len(self.cards) >= 3 and width >= 1060:
-            cols = 3
-        else:
-            cols = 2
-
-        if cols == self._grid_cols:
+    def _on_window_resize(self, event) -> None:
+        if event.widget is not self:
             return
-        self._grid_cols = cols
+        if self._resize_job is not None:
+            self.after_cancel(self._resize_job)
+        self._resize_job = self.after(120, self._reflow_cards)
 
-        while self._cards_grid.count():
-            self._cards_grid.takeAt(0)
-        for col in range(3):
-            self._cards_grid.setColumnStretch(col, 0)
+    def _reflow_cards(self) -> None:
+        self._resize_job = None
+        columns = 1 if self.winfo_width() < 760 else 2
+        if columns == self._grid_columns:
+            return
 
-        for idx, card in enumerate(self.cards):
-            self._cards_grid.addWidget(card, idx // cols, idx % cols)
-        for col in range(cols):
-            self._cards_grid.setColumnStretch(col, 1)
+        self._grid_columns = columns
+        for index, card in enumerate(self.cards):
+            card.grid_forget()
+            card.grid(
+                row=index // columns,
+                column=index % columns,
+                sticky="nsew",
+                padx=(0, 10) if columns == 2 and index % 2 == 0 else (
+                    (10, 0) if columns == 2 else 0
+                ),
+                pady=(0, 18),
+            )
 
-    def _build_module_page(self, module: dict) -> QWidget:
-        page = QWidget()
-        outer = QVBoxLayout(page)
-        outer.setContentsMargins(48, 34, 48, 44)
-        outer.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        for column in range(2):
+            self.cards_container.columnconfigure(
+                column,
+                weight=1 if column < columns else 0,
+                uniform="module_cards" if column < columns else "",
+            )
 
-        content = QWidget()
-        content.setMaximumWidth(980)
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(22)
-
-        back_btn = QPushButton("\u2190  Back to Dashboard")
-        back_btn.setObjectName("BackButton")
-        back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        back_btn.clicked.connect(self.show_dashboard)
-        layout.addWidget(back_btn, alignment=Qt.AlignmentFlag.AlignLeft)
-
-        panel = QFrame()
-        panel.setObjectName("PlaceholderPanel")
-        panel.setGraphicsEffect(make_shadow(blur=24, y_offset=6, alpha=18))
-        panel_layout = QVBoxLayout(panel)
-        panel_layout.setContentsMargins(36, 34, 36, 34)
-        panel_layout.setSpacing(0)
-
-        top = QHBoxLayout()
-        top.addWidget(VectorIcon(module["icon"], module["accent"], module["tint"], size=52))
-        top.addSpacing(14)
-
-        badge = QLabel(f"{module['category']}  \u2022  NOT IMPLEMENTED YET")
-        badge.setStyleSheet(
-            f"background-color: {module['tint']};"
-            f"color: {module['pill_fg']};"
-            f"border: 1px solid {module['pill_border']};"
-            "border-radius: 11px;"
-            "padding: 5px 12px;"
-            "font-size: 11px;"
-            "font-weight: 700;"
-        )
-        top.addWidget(badge, alignment=Qt.AlignmentFlag.AlignVCenter)
-        top.addStretch(1)
-        panel_layout.addLayout(top)
-
-        panel_layout.addSpacing(22)
-
-        title = QLabel(module["title"])
-        title.setStyleSheet("color: #1E293B; font-size: 24px; font-weight: 700;")
-        panel_layout.addWidget(title)
-
-        panel_layout.addSpacing(8)
-
-        desc = QLabel(module["description"])
-        desc.setWordWrap(True)
-        desc.setStyleSheet("color: #526075; font-size: 14px;")
-        panel_layout.addWidget(desc)
-
-        panel_layout.addSpacing(28)
-
-        return_btn = QPushButton("Return to Dashboard")
-        return_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        return_btn.setStyleSheet(
-            f"QPushButton {{"
-            f"  background-color: {module['btn_bg']};"
-            f"  color: #FFFFFF;"
-            f"  border: none;"
-            f"  border-radius: 10px;"
-            f"  padding: 10px 20px;"
-            f"  font-size: 13px;"
-            f"  font-weight: 600;"
-            f"}}"
-            f"QPushButton:hover {{"
-            f"  background-color: {module['btn_hover']};"
-            f"}}"
-        )
-        return_btn.clicked.connect(self.show_dashboard)
-        panel_layout.addWidget(return_btn, alignment=Qt.AlignmentFlag.AlignLeft)
-
-        layout.addWidget(panel)
-        outer.addWidget(content)
-        outer.addStretch(1)
-        return page
+    def _clear_content(self) -> None:
+        for child in self.content.winfo_children():
+            child.grid_forget()
 
     def show_dashboard(self) -> None:
-        """Display the dashboard cards view."""
         self.active_view = "dashboard"
-        self.stack.setCurrentIndex(self._page_indices["dashboard"])
-
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        self._reflow_cards(event.size().width())
+        self._clear_content()
+        self.dashboard.grid(row=0, column=0, sticky="nsew")
 
     def open_module(self, key: str) -> None:
-        """Open a module placeholder view until feature logic is added."""
         if key not in MODULE_BY_KEY:
             raise ValueError(f"Unknown module key: {key}")
-        self.active_view = key
-        self.stack.setCurrentIndex(self._page_indices[key])
 
-    def keyPressEvent(self, event) -> None:
-        if event.key() == Qt.Key.Key_Escape and self.active_view != "dashboard":
-            self.show_dashboard()
+        self.active_view = key
+        self._clear_content()
+        module = MODULE_BY_KEY[key]
+
+        page = ttk.Frame(self.content, padding=(38, 32))
+        page.grid(row=0, column=0, sticky="nsew")
+        page.columnconfigure(0, weight=1)
+
+        ttk.Button(
+            page,
+            text="←  Back to Dashboard",
+            style="Secondary.TButton",
+            command=self.show_dashboard,
+        ).grid(row=0, column=0, sticky="w", pady=(0, 22))
+
+        panel = ttk.Frame(page, style="Card.TFrame", padding=30)
+        panel.grid(row=1, column=0, sticky="ew")
+        panel.columnconfigure(0, weight=1)
+
+        tk.Label(
+            panel,
+            text=f'{module["icon"]}   {module["category"]}  •  NOT IMPLEMENTED YET',
+            bg="#E8ECFA" if key == "timetable" else "#E2F3F0",
+            fg=module["accent"],
+            font=("Segoe UI", 8, "bold"),
+            padx=12,
+            pady=8,
+        ).grid(row=0, column=0, sticky="w", pady=(0, 20))
+
+        tk.Label(
+            panel,
+            text=module["title"],
+            bg=COLORS["surface"],
+            fg=COLORS["text"],
+            font=("Segoe UI", 20, "bold"),
+        ).grid(row=1, column=0, sticky="w")
+
+        tk.Label(
+            panel,
+            text=module["description"],
+            bg=COLORS["surface"],
+            fg="#526075",
+            font=("Segoe UI", 10),
+            wraplength=760,
+            justify="left",
+        ).grid(row=2, column=0, sticky="w", pady=(8, 26))
+
+        ttk.Button(
+            panel,
+            text="Return to Dashboard",
+            style="Primary.TButton" if key == "timetable" else "Teal.TButton",
+            command=self.show_dashboard,
+        ).grid(row=3, column=0, sticky="w")
+
+    def refresh_db_status(self) -> None:
+        """Check PostgreSQL in a worker thread without freezing the window."""
+        if self._db_checking:
             return
-        super().keyPressEvent(event)
+
+        self._db_checking = True
+        self.db_dot.configure(fg="#94A3B8")
+        self.db_status_label.configure(text="PostgreSQL: Checking...")
+        self.db_retry_btn.configure(state="disabled")
+
+        def worker() -> None:
+            try:
+                result = self._db_checker()
+            except Exception as exc:
+                result = (False, f"Connection check failed: {exc}")
+            self._db_results.put(result)
+
+        threading.Thread(target=worker, daemon=True).start()
+        self.after(100, self._poll_db_status)
+
+    def _poll_db_status(self) -> None:
+        try:
+            ok, message = self._db_results.get_nowait()
+        except queue.Empty:
+            if self.winfo_exists():
+                self.after(100, self._poll_db_status)
+            return
+
+        self._db_checking = False
+        self.db_retry_btn.configure(state="normal")
+        self.db_dot.configure(
+            fg=COLORS["success"] if ok else COLORS["warning"]
+        )
+        self.db_status_label.configure(text=f"PostgreSQL: {message}")
+
+    def on_escape(self, _event=None) -> None:
+        if self.active_view != "dashboard":
+            self.show_dashboard()
 
 
 def main() -> None:
-    app = QApplication(sys.argv)
-    app.setFont(QFont("Segoe UI", 10))
-    window = CMSApp()
-    window.show()
-    sys.exit(app.exec())
+    app = CMSApp()
+    app.bind("<Escape>", app.on_escape)
+    app.mainloop()
 
 
 if __name__ == "__main__":
