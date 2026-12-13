@@ -1,4 +1,4 @@
-PySide6-Essentials>=6.6
+customtkinter>=5.2.2
 psycopg[binary]>=3.2
 python-dotenv>=1.0
 pyinstaller>=6.0
