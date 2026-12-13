@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - feature/tkinter-ui
   workflow_dispatch:
 
 permissions:
@@ -36,7 +37,7 @@ jobs:
 
       - name: Build executable
         run: |
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name CMS --distpath dist --workpath build --specpath build main.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --collect-all customtkinter --name CMS --distpath dist --workpath build --specpath build main.py
 
       - name: Upload CMS executable
         uses: actions/upload-artifact@v4
