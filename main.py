@@ -1,10 +1,13 @@
-"""College Management System desktop application using only standard Tkinter."""
+"""College Management System desktop application using standard Tkinter."""
 
 from __future__ import annotations
 
+import ctypes
 import queue
+import sys
 import threading
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import ttk
 
 from db import check_connection
@@ -22,7 +25,11 @@ MODULES = (
         "highlights": ("Weekly Grids", "Faculty Slots", "Room Sync"),
         "cta": "Open Generator",
         "accent": "#4F46E5",
-        "icon": "▦",
+        "accent_hover": "#4338CA",
+        "tint": "#E8ECFA",
+        "pill_fg": "#3730A3",
+        "pill_border": "#C7D2FE",
+        "icon": "calendar",
     },
     {
         "key": "question_paper",
@@ -35,115 +42,428 @@ MODULES = (
         "highlights": ("Blueprints", "Mark Splits", "Paper Sets"),
         "cta": "Open Generator",
         "accent": "#0D9488",
-        "icon": "▤",
+        "accent_hover": "#0F766E",
+        "tint": "#E2F3F0",
+        "pill_fg": "#115E59",
+        "pill_border": "#A7E3DC",
+        "icon": "document",
     },
 )
 
 MODULE_BY_KEY = {module["key"]: module for module in MODULES}
 
 COLORS = {
-    "background": "#E9EDF4",
-    "surface": "#FFFFFF",
-    "surface_alt": "#F1F4F9",
+    "background": "#E8ECF3",
+    "bar": "#F4F6FA",
+    "surface": "#F7F9FC",
+    "surface_hover": "#FCFDFE",
+    "chip": "#EDF1F7",
     "text": "#1E293B",
+    "text_secondary": "#526075",
     "muted": "#64748B",
     "border": "#D6DFEC",
+    "divider": "#E2E8F0",
+    "shadow": "#DCE3EE",
+    "eyebrow_bg": "#E2E7F7",
+    "eyebrow_fg": "#3730A3",
+    "eyebrow_border": "#C7D2FE",
     "primary": "#4F46E5",
     "success": "#059669",
     "warning": "#D97706",
 }
 
 
-class ModuleCard(ttk.Frame):
-    """A standard-Tkinter dashboard card for a CMS module."""
+def enable_windows_dpi_awareness() -> None:
+    """Keep fonts and borders sharp on high-DPI Windows displays."""
+    if sys.platform != "win32":
+        return
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except (AttributeError, OSError):
+        pass
 
-    def __init__(self, master, module: dict, on_open) -> None:
-        super().__init__(master, style="Card.TFrame", padding=20)
+
+def draw_rounded_rect(
+    canvas: tk.Canvas,
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    radius: float,
+    **kwargs,
+) -> int:
+    """Draw a smooth rounded rectangle on a Tk Canvas."""
+    r = min(radius, max((x2 - x1) / 2, 0), max((y2 - y1) / 2, 0))
+    points = (
+        x1 + r, y1, x1 + r, y1,
+        x2 - r, y1, x2 - r, y1,
+        x2, y1, x2, y1 + r, x2, y1 + r,
+        x2, y2 - r, x2, y2 - r,
+        x2, y2, x2 - r, y2, x2 - r, y2,
+        x1 + r, y2, x1 + r, y2,
+        x1, y2, x1, y2 - r, x1, y2 - r,
+        x1, y1 + r, x1, y1 + r,
+        x1, y1,
+    )
+    return canvas.create_polygon(points, smooth=True, splinesteps=32, **kwargs)
+
+
+def draw_module_icon(canvas: tk.Canvas, kind: str, accent: str, tint: str, outer_bg: str = COLORS["surface"]) -> None:
+    """Draw a crisp geometric icon inside a rounded tinted badge."""
+    canvas.configure(bg=outer_bg, highlightthickness=0, bd=0)
+    size = int(canvas["width"])
+    draw_rounded_rect(canvas, 0, 0, size - 1, size - 1, 12, fill=tint, outline="")
+    cx, cy = size / 2, size / 2
+    if kind == "calendar":
+        canvas.create_rectangle(cx - 10, cy - 8, cx + 10, cy + 10, outline=accent, width=2)
+        canvas.create_line(cx - 10, cy - 2, cx + 10, cy - 2, fill=accent, width=2)
+        canvas.create_line(cx - 5, cy - 11, cx - 5, cy - 6, fill=accent, width=2)
+        canvas.create_line(cx + 5, cy - 11, cx + 5, cy - 6, fill=accent, width=2)
+        canvas.create_line(cx - 3, cy - 2, cx - 3, cy + 10, fill=accent, width=1)
+        canvas.create_line(cx + 3, cy - 2, cx + 3, cy + 10, fill=accent, width=1)
+        canvas.create_line(cx - 10, cy + 4, cx + 10, cy + 4, fill=accent, width=1)
+    else:
+        canvas.create_rectangle(cx - 8, cy - 11, cx + 8, cy + 11, outline=accent, width=2)
+        canvas.create_line(cx - 4, cy - 5, cx + 4, cy - 5, fill=accent, width=2)
+        canvas.create_line(cx - 4, cy, cx + 4, cy, fill=accent, width=2)
+        canvas.create_line(cx - 4, cy + 5, cx + 2, cy + 5, fill=accent, width=2)
+
+
+class RoundedPill(tk.Canvas):
+    """DPI-measured rounded pill label or clickable rounded button."""
+
+    def __init__(
+        self,
+        master: tk.Misc,
+        text: str,
+        bg: str,
+        fg: str,
+        outer_bg: str,
+        border: str = "",
+        hover_bg: str | None = None,
+        command=None,
+        padx: int = 11,
+        pady: int = 4,
+        radius: int = 10,
+        font_spec: tuple = ("Segoe UI", 8, "bold"),
+    ) -> None:
+        self._font = tkfont.Font(
+            family=font_spec[0],
+            size=font_spec[1],
+            weight=font_spec[2] if len(font_spec) > 2 else "normal",
+        )
+        width = self._font.measure(text) + padx * 2 + 2
+        height = self._font.metrics("linespace") + pady * 2 + 2
+
+        super().__init__(
+            master,
+            width=width,
+            height=height,
+            bg=outer_bg,
+            highlightthickness=0,
+            bd=0,
+            cursor="hand2" if command else "",
+        )
+        self._bg = bg
+        self._hover_bg = hover_bg or bg
+        self._border = border
+        self._command = command
+
+        self._shape = draw_rounded_rect(
+            self,
+            1,
+            1,
+            width - 2,
+            height - 2,
+            radius,
+            fill=bg,
+            outline=border,
+            width=1 if border else 0,
+        )
+        self.create_text(width / 2, height / 2, text=text, fill=fg, font=self._font)
+
+        if command:
+            self.bind("<Enter>", lambda _e: self.itemconfigure(self._shape, fill=self._hover_bg))
+            self.bind("<Leave>", lambda _e: self.itemconfigure(self._shape, fill=self._bg))
+            self.bind("<Button-1>", lambda _e: self._command())
+
+
+def make_flat_button(
+    master: tk.Misc,
+    text: str,
+    command,
+    bg: str,
+    fg: str,
+    hover_bg: str,
+    padx: int = 10,
+    pady: int = 3,
+    font: tuple = ("Segoe UI", 9, "bold"),
+) -> tk.Button:
+    """Create a flat text button with hover feedback."""
+    btn = tk.Button(
+        master,
+        text=text,
+        command=command,
+        bg=bg,
+        fg=fg,
+        activebackground=hover_bg,
+        activeforeground=fg,
+        disabledforeground="#94A3B8",
+        bd=0,
+        relief="flat",
+        padx=padx,
+        pady=pady,
+        font=font,
+        cursor="hand2",
+    )
+    btn.bind("<Enter>", lambda _e: btn.configure(bg=hover_bg) if btn["state"] == "normal" else None)
+    btn.bind("<Leave>", lambda _e: btn.configure(bg=bg) if btn["state"] == "normal" else None)
+    return btn
+
+
+class RoundedPanel(tk.Canvas):
+    """Canvas container drawing a rounded card with soft elevation around an inner Frame."""
+
+    def __init__(
+        self,
+        master: tk.Misc,
+        radius: int = 18,
+        pad: int = 24,
+        border_color: str = COLORS["border"],
+        hover_border: str | None = None,
+        cursor: str = "",
+    ) -> None:
+        super().__init__(
+            master,
+            bg=COLORS["background"],
+            highlightthickness=0,
+            bd=0,
+            height=220,
+            cursor=cursor,
+        )
+        self.radius = radius
+        self.pad = pad
+        self.border_color = border_color
+        self.hover_border = hover_border
+        self._hovered = False
+        self._card_bg = COLORS["surface"]
+        self._last_w = 0
+        self._last_h = 0
+
+        self.inner = tk.Frame(self, bg=COLORS["surface"])
+        self.inner.columnconfigure(0, weight=1)
+        self._win_id = self.create_window(pad, pad, window=self.inner, anchor="nw")
+
+        self.bind("<Configure>", self._on_canvas_resize)
+        self.inner.bind("<Configure>", self._on_inner_resize)
+
+    def _on_inner_resize(self, event) -> None:
+        target_h = event.height + self.pad * 2 + 6
+        if target_h != self._last_h:
+            self._last_h = target_h
+            self.configure(height=target_h)
+            self._redraw()
+
+    def _on_canvas_resize(self, event) -> None:
+        self._last_w = event.width
+        inner_w = max(event.width - self.pad * 2 - 4, 160)
+        self.itemconfigure(self._win_id, width=inner_w)
+        self._sync_inner_width(inner_w)
+        # Keep inner frame stretched vertically so bottom-aligned footers align across row cards.
+        inner_h = max(event.height - self.pad * 2 - 6, self.inner.winfo_reqheight())
+        if inner_h > 20:
+            self.itemconfigure(self._win_id, height=inner_h)
+        self._redraw(event.width, max(event.height, self._last_h))
+
+    def _sync_inner_width(self, inner_w: int) -> None:
+        """Hook for subclasses that wrap text to the card interior width."""
+
+    def _redraw(self, w: int | None = None, h: int | None = None) -> None:
+        width = w if w is not None else max(self._last_w, self.winfo_width())
+        height = h if h is not None else max(self._last_h, self.winfo_height())
+        if width <= 20 or height <= 20:
+            return
+        self.delete("card_bg")
+        draw_rounded_rect(
+            self, 3, 5, width - 1, height - 1, self.radius,
+            fill=COLORS["shadow"], outline="", tags="card_bg",
+        )
+        border = self.hover_border if (self._hovered and self.hover_border) else self.border_color
+        draw_rounded_rect(
+            self, 1, 1, width - 4, height - 5, self.radius,
+            fill=self._card_bg,
+            outline=border,
+            width=2 if (self._hovered and self.hover_border) else 1,
+            tags="card_bg",
+        )
+        self.tag_lower("card_bg")
+
+    def _set_hover(self, hovered: bool) -> None:
+        if self._hovered == hovered:
+            return
+        self._hovered = hovered
+        self._card_bg = COLORS["surface_hover"] if (hovered and self.hover_border) else COLORS["surface"]
+        self._on_hover_change(self._card_bg)
+        self._redraw()
+
+    def _on_hover_change(self, bg: str) -> None:
+        """Hook for subclasses to sync child backgrounds on card hover."""
+
+
+class ModuleCard(RoundedPanel):
+    """Standard-Tkinter dashboard card with rounded corners, pills, and aligned footer."""
+
+    def __init__(self, master: tk.Misc, module: dict, on_open) -> None:
+        super().__init__(
+            master,
+            radius=20,
+            pad=24,
+            border_color=COLORS["border"],
+            hover_border=module["accent"],
+            cursor="hand2",
+        )
         self.module = module
         self.on_open = on_open
-        self.columnconfigure(0, weight=1)
+        self._surface_widgets: list[tk.Misc] = []
+        body = self.inner
+        body.rowconfigure(4, weight=1)
+        self._surface_widgets.append(body)
 
-        header = ttk.Frame(self, style="Card.TFrame")
-        header.grid(row=0, column=0, sticky="ew", pady=(0, 15))
+        header = tk.Frame(body, bg=COLORS["surface"])
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 14))
         header.columnconfigure(1, weight=1)
+        self._surface_widgets.append(header)
 
-        icon = tk.Label(
-            header,
-            text=module["icon"],
-            width=3,
-            height=1,
-            bg="#E8ECFA" if module["key"] == "timetable" else "#E2F3F0",
-            fg=module["accent"],
-            font=("Segoe UI", 21, "bold"),
-            padx=7,
-            pady=7,
-        )
-        icon.grid(row=0, column=0, sticky="w")
+        icon_box = tk.Canvas(header, width=48, height=48)
+        draw_module_icon(icon_box, module["icon"], module["accent"], module["tint"])
+        icon_box.grid(row=0, column=0, sticky="w")
+        self._surface_widgets.append(icon_box)
 
-        category = tk.Label(
+        cat_pill = RoundedPill(
             header,
             text=module["category"],
-            bg="#E8ECFA" if module["key"] == "timetable" else "#E2F3F0",
-            fg=module["accent"],
-            font=("Segoe UI", 8, "bold"),
-            padx=10,
-            pady=6,
+            bg=module["tint"],
+            fg=module["pill_fg"],
+            outer_bg=COLORS["surface"],
+            border=module["pill_border"],
+            padx=11,
+            pady=4,
+            radius=11,
+            font_spec=("Segoe UI", 8, "bold"),
         )
-        category.grid(row=0, column=1, sticky="e", padx=(8, 0))
+        cat_pill.grid(row=0, column=1, sticky="e", padx=(12, 0))
+        self._surface_widgets.append(cat_pill)
 
-        ttk.Label(
-            self,
+        title_lbl = tk.Label(
+            body,
             text=module["title"],
-            style="CardTitle.TLabel",
-        ).grid(row=1, column=0, sticky="w")
-
-        description = ttk.Label(
-            self,
-            text=module["description"],
-            style="CardDescription.TLabel",
-            wraplength=410,
-            justify="left",
+            bg=COLORS["surface"],
+            fg=COLORS["text"],
+            font=("Segoe UI", 15, "bold"),
+            anchor="w",
         )
-        description.grid(row=2, column=0, sticky="ew", pady=(8, 16))
+        title_lbl.grid(row=1, column=0, sticky="ew")
+        self._surface_widgets.append(title_lbl)
 
-        chips = ttk.Frame(self, style="Card.TFrame")
+        self.description = tk.Label(
+            body,
+            text=module["description"],
+            bg=COLORS["surface"],
+            fg=COLORS["text_secondary"],
+            font=("Segoe UI", 10),
+            wraplength=420,
+            justify="left",
+            anchor="nw",
+        )
+        self.description.grid(row=2, column=0, sticky="ew", pady=(8, 14))
+        self._surface_widgets.append(self.description)
+
+        chips = tk.Frame(body, bg=COLORS["surface"])
         chips.grid(row=3, column=0, sticky="w")
+        self._surface_widgets.append(chips)
         for index, label in enumerate(module["highlights"]):
-            tk.Label(
+            chip = RoundedPill(
                 chips,
                 text=label,
-                bg=COLORS["surface_alt"],
+                bg=COLORS["chip"],
                 fg="#334155",
-                font=("Segoe UI", 8, "bold"),
+                outer_bg=COLORS["surface"],
+                border=COLORS["border"],
                 padx=9,
-                pady=5,
-            ).grid(row=0, column=index, padx=(0, 7))
+                pady=3,
+                radius=8,
+                font_spec=("Segoe UI", 8, "bold"),
+            )
+            chip.grid(row=0, column=index, padx=(0, 7))
+            self._surface_widgets.append(chip)
 
-        ttk.Separator(self, orient="horizontal").grid(
-            row=4, column=0, sticky="ew", pady=(18, 13)
+        spacer = tk.Frame(body, bg=COLORS["surface"])
+        spacer.grid(row=4, column=0, sticky="nsew")
+        self._surface_widgets.append(spacer)
+
+        tk.Frame(body, bg=COLORS["divider"], height=1).grid(
+            row=5, column=0, sticky="ew", pady=(16, 14)
         )
 
-        footer = ttk.Frame(self, style="Card.TFrame")
-        footer.grid(row=5, column=0, sticky="ew")
+        footer = tk.Frame(body, bg=COLORS["surface"])
+        footer.grid(row=6, column=0, sticky="ew")
         footer.columnconfigure(0, weight=1)
+        self._surface_widgets.append(footer)
 
-        ttk.Label(
+        status_lbl = tk.Label(
             footer,
             text="Module ready",
-            style="Muted.TLabel",
-        ).grid(row=0, column=0, sticky="w")
-
-        button_style = (
-            "Primary.TButton"
-            if module["key"] == "timetable"
-            else "Teal.TButton"
+            bg=COLORS["surface"],
+            fg=COLORS["muted"],
+            font=("Segoe UI", 9),
+            anchor="w",
         )
-        ttk.Button(
+        status_lbl.grid(row=0, column=0, sticky="w")
+        self._surface_widgets.append(status_lbl)
+
+        cta_btn = RoundedPill(
             footer,
-            text=f'{module["cta"]}  →',
-            style=button_style,
+            text=f'{module["cta"]}  \u2192',
+            bg=module["accent"],
+            fg="#FFFFFF",
+            outer_bg=COLORS["surface"],
+            hover_bg=module["accent_hover"],
             command=lambda: self.on_open(module["key"]),
-        ).grid(row=0, column=1, sticky="e")
+            padx=16,
+            pady=8,
+            radius=10,
+            font_spec=("Segoe UI", 9, "bold"),
+        )
+        cta_btn.grid(row=0, column=1, sticky="e")
+        self._surface_widgets.append(cta_btn)
+
+        self._bind_card_interactions(self, exclude={cta_btn})
+        cta_btn.bind("<Enter>", lambda _e: self._set_hover(True), add="+")
+        cta_btn.bind("<Leave>", self._on_pointer_leave, add="+")
+
+    def _on_hover_change(self, bg: str) -> None:
+        for widget in self._surface_widgets:
+            widget.configure(bg=bg)
+
+    def _sync_inner_width(self, inner_w: int) -> None:
+        if abs(int(self.description.cget("wraplength")) - inner_w) > 2:
+            self.description.configure(wraplength=inner_w)
+
+    def _on_pointer_leave(self, _event=None) -> None:
+        px, py = self.winfo_pointerxy()
+        rx, ry = self.winfo_rootx(), self.winfo_rooty()
+        inside = rx <= px <= rx + self.winfo_width() and ry <= py <= ry + self.winfo_height()
+        if not inside:
+            self._set_hover(False)
+
+    def _bind_card_interactions(self, widget: tk.Misc, exclude: set[tk.Misc]) -> None:
+        if widget in exclude:
+            return
+        widget.bind("<Enter>", lambda _e: self._set_hover(True), add="+")
+        widget.bind("<Leave>", self._on_pointer_leave, add="+")
+        widget.bind("<Button-1>", lambda _e: self.on_open(self.module["key"]), add="+")
+        for child in widget.winfo_children():
+            self._bind_card_interactions(child, exclude)
 
 
 class CMSApp(tk.Tk):
@@ -152,194 +472,110 @@ class CMSApp(tk.Tk):
     def __init__(self, db_checker=check_connection) -> None:
         super().__init__()
         self.title("College Management System")
-        self.geometry("1060x700")
-        self.minsize(560, 540)
+        self.geometry("1160x740")
+        self.minsize(560, 520)
         self.configure(bg=COLORS["background"])
+        self._center_window(1160, 740)
 
         self.active_view = "dashboard"
         self.cards: list[ModuleCard] = []
         self._db_checker = db_checker
         self._db_results: queue.Queue[tuple[bool, str]] = queue.Queue()
         self._db_checking = False
+        self._db_poll_job = None
         self._resize_job = None
         self._grid_columns = 0
 
-        self._configure_styles()
         self._build_shell()
         self._build_dashboard()
         self.show_dashboard()
-        self.refresh_db_status()
+        self._db_start_job = self.after(50, self.refresh_db_status)
 
-    def _configure_styles(self) -> None:
-        style = ttk.Style(self)
-        try:
-            style.theme_use("clam")
-        except tk.TclError:
-            pass
-
-        style.configure("TFrame", background=COLORS["background"])
-        style.configure(
-            "Card.TFrame",
-            background=COLORS["surface"],
-            relief="solid",
-            borderwidth=1,
-            bordercolor=COLORS["border"],
-        )
-        style.configure(
-            "TLabel",
-            background=COLORS["background"],
-            foreground=COLORS["text"],
-            font=("Segoe UI", 10),
-        )
-        style.configure(
-            "CardTitle.TLabel",
-            background=COLORS["surface"],
-            foreground=COLORS["text"],
-            font=("Segoe UI", 16, "bold"),
-        )
-        style.configure(
-            "CardDescription.TLabel",
-            background=COLORS["surface"],
-            foreground="#526075",
-            font=("Segoe UI", 10),
-        )
-        style.configure(
-            "Muted.TLabel",
-            background=COLORS["surface"],
-            foreground=COLORS["muted"],
-            font=("Segoe UI", 9),
-        )
-        style.configure(
-            "Eyebrow.TLabel",
-            background="#E2E7F7",
-            foreground="#3730A3",
-            font=("Segoe UI", 8, "bold"),
-            padding=(10, 6),
-        )
-        style.configure(
-            "PageTitle.TLabel",
-            background=COLORS["background"],
-            foreground=COLORS["text"],
-            font=("Segoe UI", 22, "bold"),
-        )
-        style.configure(
-            "Primary.TButton",
-            background=COLORS["primary"],
-            foreground="#FFFFFF",
-            borderwidth=0,
-            padding=(13, 9),
-            font=("Segoe UI", 9, "bold"),
-        )
-        style.map(
-            "Primary.TButton",
-            background=[("active", "#4338CA"), ("disabled", "#A5B4FC")],
-            foreground=[("disabled", "#FFFFFF")],
-        )
-        style.configure(
-            "Teal.TButton",
-            background="#0D9488",
-            foreground="#FFFFFF",
-            borderwidth=0,
-            padding=(13, 9),
-            font=("Segoe UI", 9, "bold"),
-        )
-        style.map("Teal.TButton", background=[("active", "#0F766E")])
-        style.configure(
-            "Secondary.TButton",
-            background="#F5F7FB",
-            foreground=COLORS["text"],
-            borderwidth=1,
-            padding=(12, 8),
-            font=("Segoe UI", 9, "bold"),
-        )
-        style.map("Secondary.TButton", background=[("active", "#E7EBF3")])
-        style.configure(
-            "Status.TFrame",
-            background="#F4F6FA",
-        )
-        style.configure(
-            "Status.TLabel",
-            background="#F4F6FA",
-            foreground=COLORS["muted"],
-            font=("Segoe UI", 9),
-        )
+    def _center_window(self, width: int, height: int) -> None:
+        x = max((self.winfo_screenwidth() - width) // 2, 0)
+        y = max((self.winfo_screenheight() - height) // 2, 0)
+        self.geometry(f"{width}x{height}+{x}+{y}")
 
     def _build_shell(self) -> None:
         self.columnconfigure(0, weight=1)
-        self.rowconfigure(1, weight=1)
+        self.rowconfigure(2, weight=1)
 
-        topbar = tk.Frame(self, bg="#F4F6FA", height=72)
-        topbar.grid(row=0, column=0, sticky="ew")
-        topbar.grid_propagate(False)
-        topbar.columnconfigure(1, weight=1)
+        self.topbar = tk.Frame(self, bg=COLORS["bar"], padx=36, pady=12)
+        self.topbar.grid(row=0, column=0, sticky="ew")
+        self.topbar.columnconfigure(1, weight=1)
 
-        brand_icon = tk.Label(
-            topbar,
-            text="C",
-            bg=COLORS["primary"],
-            fg="#FFFFFF",
-            font=("Segoe UI", 19, "bold"),
-            width=2,
-            height=1,
-            padx=5,
-            pady=5,
+        brand_badge = tk.Canvas(
+            self.topbar, width=38, height=38, bg=COLORS["bar"], highlightthickness=0, bd=0
         )
-        brand_icon.grid(row=0, column=0, padx=(30, 12), pady=14)
+        draw_rounded_rect(brand_badge, 0, 0, 37, 37, 10, fill=COLORS["primary"], outline="")
+        brand_badge.create_text(
+            19, 19, text="C", fill="#FFFFFF", font=("Segoe UI", 14, "bold")
+        )
+        brand_badge.grid(row=0, column=0, padx=(0, 12))
 
-        brand_text = tk.Frame(topbar, bg="#F4F6FA")
+        brand_text = tk.Frame(self.topbar, bg=COLORS["bar"])
         brand_text.grid(row=0, column=1, sticky="w")
         tk.Label(
             brand_text,
             text="College Management System",
-            bg="#F4F6FA",
+            bg=COLORS["bar"],
             fg=COLORS["text"],
-            font=("Segoe UI", 11, "bold"),
+            font=("Segoe UI", 12, "bold"),
+            anchor="w",
         ).pack(anchor="w")
         tk.Label(
             brand_text,
             text="Academic Operations Suite",
-            bg="#F4F6FA",
+            bg=COLORS["bar"],
             fg=COLORS["muted"],
-            font=("Segoe UI", 8),
+            font=("Segoe UI", 9),
+            anchor="w",
         ).pack(anchor="w")
 
-        self.content = ttk.Frame(self)
-        self.content.grid(row=1, column=0, sticky="nsew")
+        tk.Frame(self, bg=COLORS["border"], height=1).grid(row=1, column=0, sticky="ew")
+
+        self.content = tk.Frame(self, bg=COLORS["background"])
+        self.content.grid(row=2, column=0, sticky="nsew")
         self.content.columnconfigure(0, weight=1)
         self.content.rowconfigure(0, weight=1)
 
-        statusbar = ttk.Frame(self, style="Status.TFrame", height=38)
-        statusbar.grid(row=2, column=0, sticky="ew")
-        statusbar.grid_propagate(False)
-        statusbar.columnconfigure(1, weight=1)
+        tk.Frame(self, bg=COLORS["border"], height=1).grid(row=3, column=0, sticky="ew")
+
+        self.statusbar = tk.Frame(self, bg=COLORS["bar"], padx=36, pady=8)
+        self.statusbar.grid(row=4, column=0, sticky="ew")
+        self.statusbar.columnconfigure(1, weight=1)
 
         self.db_dot = tk.Label(
-            statusbar,
-            text="●",
-            bg="#F4F6FA",
+            self.statusbar,
+            text="\u25cf",
+            bg=COLORS["bar"],
             fg="#94A3B8",
             font=("Segoe UI", 9),
         )
-        self.db_dot.grid(row=0, column=0, padx=(30, 8), pady=8)
+        self.db_dot.grid(row=0, column=0, padx=(0, 8))
 
-        self.db_status_label = ttk.Label(
-            statusbar,
+        self.db_status_label = tk.Label(
+            self.statusbar,
             text="PostgreSQL: Checking...",
-            style="Status.TLabel",
+            bg=COLORS["bar"],
+            fg=COLORS["muted"],
+            font=("Segoe UI", 9),
             anchor="w",
         )
-        self.db_status_label.grid(row=0, column=1, sticky="w")
+        self.db_status_label.grid(row=0, column=1, sticky="ew")
 
-        self.db_retry_btn = ttk.Button(
-            statusbar,
+        self.db_retry_btn = make_flat_button(
+            self.statusbar,
             text="Reconnect",
-            style="Secondary.TButton",
             command=self.refresh_db_status,
+            bg=COLORS["bar"],
+            fg=COLORS["primary"],
+            hover_bg=COLORS["chip"],
         )
-        self.db_retry_btn.grid(row=0, column=2, padx=(8, 30), pady=4)
+        self.db_retry_btn.grid(row=0, column=2, padx=(12, 0))
 
     def _build_dashboard(self) -> None:
-        self.dashboard = ttk.Frame(self.content)
+        self.dashboard = tk.Frame(self.content, bg=COLORS["background"])
         self.dashboard.columnconfigure(0, weight=1)
         self.dashboard.rowconfigure(0, weight=1)
 
@@ -347,114 +583,151 @@ class CMSApp(tk.Tk):
             self.dashboard,
             background=COLORS["background"],
             highlightthickness=0,
-            borderwidth=0,
+            bd=0,
         )
-        scrollbar = ttk.Scrollbar(
+        self.scrollbar = ttk.Scrollbar(
             self.dashboard,
             orient="vertical",
             command=canvas.yview,
         )
-        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.configure(yscrollcommand=self.scrollbar.set)
         canvas.grid(row=0, column=0, sticky="nsew")
-        scrollbar.grid(row=0, column=1, sticky="ns")
 
         self.dashboard_canvas = canvas
-        self.dashboard_body = ttk.Frame(canvas)
-        self.dashboard_body.columnconfigure(0, weight=1)
-        self.dashboard_body.columnconfigure(1, weight=1)
-        self._dashboard_window = canvas.create_window(
-            (0, 0),
-            window=self.dashboard_body,
-            anchor="nw",
+        viewport = tk.Frame(canvas, bg=COLORS["background"], padx=40, pady=26)
+        viewport.columnconfigure(0, weight=1)
+        self._dashboard_window = canvas.create_window((0, 0), window=viewport, anchor="n")
+        self._viewport = viewport
+
+        body = tk.Frame(viewport, bg=COLORS["background"])
+        body.grid(row=0, column=0, sticky="ew")
+        body.columnconfigure(0, weight=1)
+        self._dashboard_body = body
+
+        viewport.bind("<Configure>", lambda _e: self._update_scroll_region())
+        canvas.bind("<Configure>", self._on_canvas_configure)
+        canvas.bind_all(
+            "<MouseWheel>",
+            lambda event: canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+            if self.active_view == "dashboard" and self.scrollbar.winfo_ismapped()
+            else None,
         )
 
-        self.dashboard_body.bind(
-            "<Configure>",
-            lambda _event: canvas.configure(scrollregion=canvas.bbox("all")),
-        )
-        canvas.bind(
-            "<Configure>",
-            lambda event: canvas.itemconfigure(
-                self._dashboard_window, width=event.width
-            ),
-        )
-
-        body = self.dashboard_body
-        body.configure(padding=(38, 32, 38, 38))
-
-        ttk.Label(
+        RoundedPill(
             body,
             text="ACADEMIC DASHBOARD",
-            style="Eyebrow.TLabel",
-        ).grid(row=0, column=0, columnspan=2, sticky="w")
+            bg=COLORS["eyebrow_bg"],
+            fg=COLORS["eyebrow_fg"],
+            outer_bg=COLORS["background"],
+            border=COLORS["eyebrow_border"],
+            padx=11,
+            pady=4,
+            radius=10,
+            font_spec=("Segoe UI", 8, "bold"),
+        ).grid(row=0, column=0, sticky="w")
 
-        ttk.Label(
+        tk.Label(
             body,
             text="Choose a workspace to begin",
-            style="PageTitle.TLabel",
-        ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(15, 4))
+            bg=COLORS["background"],
+            fg=COLORS["text"],
+            font=("Segoe UI", 21, "bold"),
+            anchor="w",
+        ).grid(row=1, column=0, sticky="w", pady=(10, 4))
 
-        ttk.Label(
+        tk.Label(
             body,
             text="Select a module below to open its workspace.",
-        ).grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 25))
+            bg=COLORS["background"],
+            fg=COLORS["text_secondary"],
+            font=("Segoe UI", 10),
+            anchor="w",
+        ).grid(row=2, column=0, sticky="w", pady=(0, 20))
 
-        ttk.Label(
+        tk.Label(
             body,
             text="WORKSPACE MODULES",
-            foreground=COLORS["muted"],
+            bg=COLORS["background"],
+            fg=COLORS["muted"],
             font=("Segoe UI", 8, "bold"),
-        ).grid(row=3, column=0, columnspan=2, sticky="w", pady=(0, 12))
+            anchor="w",
+        ).grid(row=3, column=0, sticky="w", pady=(0, 10))
 
-        self.cards_container = ttk.Frame(body)
-        self.cards_container.grid(row=4, column=0, columnspan=2, sticky="ew")
-        self.cards_container.columnconfigure(0, weight=1, uniform="module_cards")
-        self.cards_container.columnconfigure(1, weight=1, uniform="module_cards")
+        self.cards_container = tk.Frame(body, bg=COLORS["background"])
+        self.cards_container.grid(row=4, column=0, sticky="ew")
 
         for module in MODULES:
-            self.cards.append(
-                ModuleCard(self.cards_container, module, self.open_module)
-            )
+            self.cards.append(ModuleCard(self.cards_container, module, self.open_module))
 
-        self.after_idle(self._reflow_cards)
+        self._reflow_cards(1160)
         self.bind("<Configure>", self._on_window_resize)
+
+    def _update_scroll_region(self) -> None:
+        bbox = self.dashboard_canvas.bbox("all")
+        if not bbox:
+            return
+        self.dashboard_canvas.configure(scrollregion=bbox)
+        needs_scroll = (bbox[3] - bbox[1]) > (self.dashboard_canvas.winfo_height() + 4)
+        if needs_scroll and not self.scrollbar.winfo_ismapped():
+            self.scrollbar.grid(row=0, column=1, sticky="ns")
+        elif not needs_scroll and self.scrollbar.winfo_ismapped():
+            self.scrollbar.grid_forget()
+
+    def _on_canvas_configure(self, event) -> None:
+        target_width = min(event.width, 1140)
+        self.dashboard_canvas.coords(self._dashboard_window, event.width // 2, 0)
+        self.dashboard_canvas.itemconfigure(self._dashboard_window, width=target_width)
+        self._update_scroll_region()
 
     def _on_window_resize(self, event) -> None:
         if event.widget is not self:
             return
         if self._resize_job is not None:
             self.after_cancel(self._resize_job)
-        self._resize_job = self.after(120, self._reflow_cards)
+        self._resize_job = self.after(60, self._reflow_cards)
 
-    def _reflow_cards(self) -> None:
+    def _reflow_cards(self, width: int | None = None) -> None:
         self._resize_job = None
-        columns = 1 if self.winfo_width() < 760 else 2
+        if not self.winfo_exists():
+            return
+        w = width if width is not None else self.winfo_width()
+        if w < 760:
+            columns = 1
+        elif len(self.cards) >= 3 and w >= 1080:
+            columns = 3
+        else:
+            columns = 2
+
         if columns == self._grid_columns:
             return
 
         self._grid_columns = columns
+        for col in range(3):
+            self.cards_container.columnconfigure(col, weight=0, uniform="")
+
         for index, card in enumerate(self.cards):
             card.grid_forget()
+            col = index % columns
+            row = index // columns
+            left_pad = 0 if col == 0 else 10
+            right_pad = 0 if col == columns - 1 else 10
             card.grid(
-                row=index // columns,
-                column=index % columns,
+                row=row,
+                column=col,
                 sticky="nsew",
-                padx=(0, 10) if columns == 2 and index % 2 == 0 else (
-                    (10, 0) if columns == 2 else 0
-                ),
-                pady=(0, 18),
+                padx=(left_pad, right_pad),
+                pady=(0, 16),
             )
 
-        for column in range(2):
-            self.cards_container.columnconfigure(
-                column,
-                weight=1 if column < columns else 0,
-                uniform="module_cards" if column < columns else "",
-            )
+        for col in range(columns):
+            self.cards_container.columnconfigure(col, weight=1, uniform="module_cards")
 
     def _clear_content(self) -> None:
         for child in self.content.winfo_children():
-            child.grid_forget()
+            if child is self.dashboard:
+                child.grid_forget()
+            else:
+                child.destroy()
 
     def show_dashboard(self) -> None:
         self.active_view = "dashboard"
@@ -469,30 +742,62 @@ class CMSApp(tk.Tk):
         self._clear_content()
         module = MODULE_BY_KEY[key]
 
-        page = ttk.Frame(self.content, padding=(38, 32))
+        page = tk.Frame(self.content, bg=COLORS["background"], padx=40, pady=32)
         page.grid(row=0, column=0, sticky="nsew")
         page.columnconfigure(0, weight=1)
 
-        ttk.Button(
-            page,
-            text="←  Back to Dashboard",
-            style="Secondary.TButton",
+        wrapper = tk.Frame(page, bg=COLORS["background"])
+        wrapper.grid(row=0, column=0, sticky="n")
+        wrapper.columnconfigure(0, weight=1)
+
+        width_bar = tk.Frame(wrapper, bg=COLORS["background"], height=1, width=980)
+        width_bar.grid(row=0, column=0, sticky="ew")
+
+        def _cap_wrapper(event) -> None:
+            w = min(max(event.width - 80, 320), 980)
+            if int(width_bar.cget("width")) != w:
+                width_bar.configure(width=w)
+
+        page.bind("<Configure>", _cap_wrapper)
+
+        RoundedPill(
+            wrapper,
+            text="\u2190  Back to Dashboard",
+            bg=COLORS["surface"],
+            fg=COLORS["text"],
+            outer_bg=COLORS["background"],
+            border="#CBD5E1",
+            hover_bg=COLORS["chip"],
             command=self.show_dashboard,
-        ).grid(row=0, column=0, sticky="w", pady=(0, 22))
+            padx=14,
+            pady=7,
+            radius=10,
+            font_spec=("Segoe UI", 9, "bold"),
+        ).grid(row=1, column=0, sticky="w", pady=(0, 20))
 
-        panel = ttk.Frame(page, style="Card.TFrame", padding=30)
-        panel.grid(row=1, column=0, sticky="ew")
-        panel.columnconfigure(0, weight=1)
+        card_panel = RoundedPanel(wrapper, radius=20, pad=34)
+        card_panel.grid(row=2, column=0, sticky="ew")
+        panel = card_panel.inner
 
-        tk.Label(
-            panel,
-            text=f'{module["icon"]}   {module["category"]}  •  NOT IMPLEMENTED YET',
-            bg="#E8ECFA" if key == "timetable" else "#E2F3F0",
-            fg=module["accent"],
-            font=("Segoe UI", 8, "bold"),
+        top = tk.Frame(panel, bg=COLORS["surface"])
+        top.grid(row=0, column=0, sticky="w", pady=(0, 18))
+
+        icon_box = tk.Canvas(top, width=46, height=46)
+        draw_module_icon(icon_box, module["icon"], module["accent"], module["tint"])
+        icon_box.pack(side="left", padx=(0, 12))
+
+        RoundedPill(
+            top,
+            text=f'{module["category"]}  \u2022  NOT IMPLEMENTED YET',
+            bg=module["tint"],
+            fg=module["pill_fg"],
+            outer_bg=COLORS["surface"],
+            border=module["pill_border"],
             padx=12,
-            pady=8,
-        ).grid(row=0, column=0, sticky="w", pady=(0, 20))
+            pady=5,
+            radius=11,
+            font_spec=("Segoe UI", 8, "bold"),
+        ).pack(side="left")
 
         tk.Label(
             panel,
@@ -500,28 +805,38 @@ class CMSApp(tk.Tk):
             bg=COLORS["surface"],
             fg=COLORS["text"],
             font=("Segoe UI", 20, "bold"),
+            anchor="w",
         ).grid(row=1, column=0, sticky="w")
 
         tk.Label(
             panel,
             text=module["description"],
             bg=COLORS["surface"],
-            fg="#526075",
-            font=("Segoe UI", 10),
-            wraplength=760,
+            fg=COLORS["text_secondary"],
+            font=("Segoe UI", 11),
+            wraplength=700,
             justify="left",
-        ).grid(row=2, column=0, sticky="w", pady=(8, 26))
+            anchor="w",
+        ).grid(row=2, column=0, sticky="w", pady=(8, 24))
 
-        ttk.Button(
+        RoundedPill(
             panel,
             text="Return to Dashboard",
-            style="Primary.TButton" if key == "timetable" else "Teal.TButton",
+            bg=module["accent"],
+            fg="#FFFFFF",
+            outer_bg=COLORS["surface"],
+            hover_bg=module["accent_hover"],
             command=self.show_dashboard,
+            padx=18,
+            pady=9,
+            radius=10,
+            font_spec=("Segoe UI", 10, "bold"),
         ).grid(row=3, column=0, sticky="w")
 
     def refresh_db_status(self) -> None:
         """Check PostgreSQL in a worker thread without freezing the window."""
-        if self._db_checking:
+        self._db_start_job = None
+        if self._db_checking or not self.winfo_exists():
             return
 
         self._db_checking = True
@@ -529,30 +844,44 @@ class CMSApp(tk.Tk):
         self.db_status_label.configure(text="PostgreSQL: Checking...")
         self.db_retry_btn.configure(state="disabled")
 
+        checker = self._db_checker
+        results_q = self._db_results
+
         def worker() -> None:
             try:
-                result = self._db_checker()
+                result = checker()
             except Exception as exc:
                 result = (False, f"Connection check failed: {exc}")
-            self._db_results.put(result)
+            results_q.put(result)
 
         threading.Thread(target=worker, daemon=True).start()
-        self.after(100, self._poll_db_status)
+        self._db_poll_job = self.after(100, self._poll_db_status)
 
     def _poll_db_status(self) -> None:
+        self._db_poll_job = None
+        if not self.winfo_exists():
+            return
         try:
             ok, message = self._db_results.get_nowait()
         except queue.Empty:
-            if self.winfo_exists():
-                self.after(100, self._poll_db_status)
+            self._db_poll_job = self.after(100, self._poll_db_status)
             return
 
         self._db_checking = False
         self.db_retry_btn.configure(state="normal")
-        self.db_dot.configure(
-            fg=COLORS["success"] if ok else COLORS["warning"]
-        )
+        self.db_dot.configure(fg=COLORS["success"] if ok else COLORS["warning"])
         self.db_status_label.configure(text=f"PostgreSQL: {message}")
+
+    def destroy(self) -> None:
+        for job_attr in ("_db_start_job", "_db_poll_job", "_resize_job"):
+            job = getattr(self, job_attr, None)
+            if job is not None:
+                try:
+                    self.after_cancel(job)
+                except tk.TclError:
+                    pass
+                setattr(self, job_attr, None)
+        super().destroy()
 
     def on_escape(self, _event=None) -> None:
         if self.active_view != "dashboard":
@@ -560,6 +889,7 @@ class CMSApp(tk.Tk):
 
 
 def main() -> None:
+    enable_windows_dpi_awareness()
     app = CMSApp()
     app.bind("<Escape>", app.on_escape)
     app.mainloop()

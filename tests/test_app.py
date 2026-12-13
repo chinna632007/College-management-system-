@@ -38,15 +38,21 @@ class TestCMSApp(unittest.TestCase):
             self.assertEqual(self.app.active_view, "dashboard")
 
     def test_grid_reflows_on_narrow_width(self) -> None:
-        self.app.geometry("700x600")
-        self.app.update()
-        self.app._reflow_cards()
+        self.app._reflow_cards(700)
         self.assertEqual(self.app._grid_columns, 1)
 
-        self.app.geometry("1060x700")
-        self.app.update()
-        self.app._reflow_cards()
+        self.app._reflow_cards(1060)
         self.assertEqual(self.app._grid_columns, 2)
+
+    def test_bars_do_not_clip_children(self) -> None:
+        self.assertGreaterEqual(
+            self.app.statusbar.winfo_reqheight(),
+            self.app.db_retry_btn.winfo_reqheight(),
+        )
+        self.assertGreaterEqual(
+            self.app.topbar.winfo_reqheight(),
+            38,
+        )
 
     def test_invalid_module_key_raises(self) -> None:
         with self.assertRaises(ValueError):
