@@ -1,6 +1,8 @@
 """College Management System (CMS) desktop application shell."""
 
 import sys
+import threading
+
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (
@@ -18,6 +20,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from db import check_connection
 
 MODULES = (
     {
@@ -147,6 +151,22 @@ QScrollBar::handle:vertical:hover {
 }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     height: 0;
+}
+#DbStatusBar {
+    background-color: #F4F6FA;
+    border-top: 1px solid #D8E0EC;
+}
+#DbRetryButton {
+    background-color: transparent;
+    color: #4F46E5;
+    border: none;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 2px 6px;
+}
+#DbRetryButton:hover {
+    color: #3730A3;
+    text-decoration: underline;
 }
 """
 
@@ -349,7 +369,9 @@ class ModuleCard(QFrame):
 class CMSApp(QMainWindow):
     """Main desktop window opening directly onto the module cards dashboard."""
 
-    def __init__(self) -> None:
+    _db_status_ready = Signal(bool, str)
+
+    def __init__(self, db_checker=check_connection) -> None:
         super().__init__()
         self.setWindowTitle("College Management System")
         self.resize(1060, 680)
@@ -361,6 +383,9 @@ class CMSApp(QMainWindow):
         self.cards: list[ModuleCard] = []
         self._page_indices: dict[str, int] = {}
         self._grid_cols = 0
+        self._db_checker = db_checker
+        self._db_checking = False
+        self._db_status_ready.connect(self._on_db_status)
 
         root = QWidget()
         root.setObjectName("AppStage")
@@ -375,11 +400,14 @@ class CMSApp(QMainWindow):
         self.stack = QStackedWidget()
         root_layout.addWidget(self.stack, 1)
 
+        root_layout.addWidget(self._build_db_statusbar())
+
         self._page_indices["dashboard"] = self.stack.addWidget(self._build_dashboard_page())
         for module in MODULES:
             self._page_indices[module["key"]] = self.stack.addWidget(self._build_module_page(module))
 
         self.show_dashboard()
+        self.refresh_db_status()
 
     def _center_on_screen(self) -> None:
         screen = self.screen() or QApplication.primaryScreen()
@@ -411,6 +439,52 @@ class CMSApp(QMainWindow):
 
         layout.addStretch(1)
         return topbar
+
+    def _build_db_statusbar(self) -> QFrame:
+        bar = QFrame()
+        bar.setObjectName("DbStatusBar")
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(36, 8, 36, 8)
+
+        self.db_dot = QLabel("\u25cf")
+        self.db_dot.setStyleSheet("color: #94A3B8; font-size: 10px;")
+        layout.addWidget(self.db_dot)
+        layout.addSpacing(8)
+
+        self.db_status_label = QLabel("PostgreSQL: Checking...")
+        self.db_status_label.setStyleSheet("color: #64748B; font-size: 12px;")
+        layout.addWidget(self.db_status_label, 1)
+
+        self.db_retry_btn = QPushButton("Reconnect")
+        self.db_retry_btn.setObjectName("DbRetryButton")
+        self.db_retry_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.db_retry_btn.clicked.connect(self.refresh_db_status)
+        layout.addWidget(self.db_retry_btn)
+        return bar
+
+    def refresh_db_status(self) -> None:
+        """Check PostgreSQL connectivity off the UI thread."""
+        if self._db_checking:
+            return
+        self._db_checking = True
+        self.db_dot.setStyleSheet("color: #94A3B8; font-size: 10px;")
+        self.db_status_label.setText("PostgreSQL: Checking...")
+        self.db_retry_btn.setEnabled(False)
+
+        def _worker() -> None:
+            ok, message = self._db_checker()
+            self._db_status_ready.emit(ok, message)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_db_status(self, ok: bool, message: str) -> None:
+        self._db_checking = False
+        self.db_retry_btn.setEnabled(True)
+        dot_color = "#10B981" if ok else "#D97706"
+        text_color = "#334155" if ok else "#64748B"
+        self.db_dot.setStyleSheet(f"color: {dot_color}; font-size: 10px;")
+        self.db_status_label.setStyleSheet(f"color: {text_color}; font-size: 12px;")
+        self.db_status_label.setText(f"PostgreSQL: {message}")
 
     def _build_dashboard_page(self) -> QWidget:
         scroll = QScrollArea()

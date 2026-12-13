@@ -17,7 +17,7 @@ class TestCMSApp(unittest.TestCase):
         cls.qapp = QApplication.instance() or QApplication([])
 
     def setUp(self) -> None:
-        self.app = CMSApp()
+        self.app = CMSApp(db_checker=lambda: (True, "Connected (localhost:5432/cms)"))
         self.app.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
         self.app.show()
         self.qapp.processEvents()
