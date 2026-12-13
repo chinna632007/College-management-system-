@@ -1,21 +1,12 @@
-"""Tests for the CustomTkinter CMS dashboard and module navigation."""
+"""Tests for the standard-Tkinter CMS dashboard and navigation."""
 
-import os
+import tkinter as tk
 import unittest
-
-os.environ.setdefault("CTK_COLOR_THEME", "blue")
-
-import customtkinter as ctk
 
 from main import CMSApp, MODULES
 
 
 class TestCMSApp(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        ctk.set_appearance_mode("light")
-        ctk.set_default_color_theme("blue")
-
     def setUp(self) -> None:
         self.app = CMSApp(
             db_checker=lambda: (True, "Connected (localhost:5432/cms)")
@@ -34,6 +25,7 @@ class TestCMSApp(unittest.TestCase):
             [card.module["key"] for card in self.app.cards],
             ["timetable", "question_paper"],
         )
+        self.assertIsInstance(self.app, tk.Tk)
 
     def test_opening_each_module_and_returning_to_dashboard(self) -> None:
         for module in MODULES:
