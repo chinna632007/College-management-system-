@@ -3,4 +3,5 @@
 
 psycopg[binary]>=3.2
 python-dotenv>=1.0
+pypdf>=5.0
 pyinstaller>=6.0
