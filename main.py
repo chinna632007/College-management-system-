@@ -285,7 +285,8 @@ class CMSApp(ctk.CTk):
 
         body = ctk.CTkFrame(self.dashboard, fg_color="transparent")
         body.pack(fill="both", expand=True, padx=38, pady=(34, 42))
-        body.grid_columnconfigure((0, 1), weight=1, uniform="module_cards")
+        for column in range(2):
+            body.grid_columnconfigure(column, weight=1, uniform="module_cards")
 
         ctk.CTkLabel(
             body,
@@ -321,11 +322,13 @@ class CMSApp(ctk.CTk):
 
         self.cards_container = ctk.CTkFrame(body, fg_color="transparent")
         self.cards_container.grid(row=4, column=0, columnspan=2, sticky="ew")
-        self.cards_container.grid_columnconfigure((0, 1), weight=1, uniform="module_cards")
+        for column in range(2):
+            self.cards_container.grid_columnconfigure(column, weight=1, uniform="module_cards")
 
         for module in MODULES:
             self.cards.append(ModuleCard(self.cards_container, module, self.open_module))
 
+        self.after_idle(self._reflow_cards)
         self.bind("<Configure>", self._on_window_resize)
 
     def _on_window_resize(self, event) -> None:
