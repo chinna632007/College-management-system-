@@ -11,6 +11,7 @@ from tkinter import font as tkfont
 from tkinter import ttk
 
 from db import check_connection
+from question_paper import QuestionPaperGenerator
 
 
 MODULES = (
@@ -774,6 +775,11 @@ class CMSApp(tk.Tk):
             radius=10,
             font_spec=("Segoe UI", 9, "bold"),
         ).grid(row=1, column=0, sticky="w", pady=(0, 20))
+
+        if key == "question_paper":
+            self.question_paper_generator = QuestionPaperGenerator(wrapper)
+            self.question_paper_generator.grid(row=2, column=0, sticky="ew")
+            return
 
         card_panel = RoundedPanel(wrapper, radius=20, pad=34)
         card_panel.grid(row=2, column=0, sticky="ew")
