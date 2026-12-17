@@ -3,7 +3,9 @@
 import tkinter as tk
 import unittest
 
+from cms_timetable.ui import TimetableWorkspace
 from main import CMSApp, MODULES
+from question_paper import QuestionPaperGenerator
 
 
 class TestCMSApp(unittest.TestCase):
@@ -36,6 +38,36 @@ class TestCMSApp(unittest.TestCase):
             self.app.show_dashboard()
             self.app.update_idletasks()
             self.assertEqual(self.app.active_view, "dashboard")
+
+    def test_timetable_card_opens_workspace_and_preserves_state(self) -> None:
+        self.app.open_module("timetable")
+        self.app.update_idletasks()
+        self.assertIsInstance(self.app.timetable_workspace, TimetableWorkspace)
+        self.assertTrue(self.app.timetable_workspace.winfo_exists())
+
+        dataset = self.app.timetable_service.load_workspace()
+        result = self.app.timetable_service.generate_draft(dataset, random_seed=42)
+        self.assertEqual(result.status, "success")
+        self.app.timetable_workspace._on_workspace_loaded(dataset)
+        self.app.timetable_workspace._on_generation_finished(result)
+        self.app.update_idletasks()
+        self.assertEqual(self.app.timetable_workspace.active_page, "designer")
+        self.assertEqual(len(self.app._timetable_sessions), len(result.sessions))
+
+        self.app.show_dashboard()
+        self.app.update_idletasks()
+        self.assertIsNone(self.app.timetable_workspace)
+
+        self.app.open_module("timetable")
+        self.app.update_idletasks()
+        self.assertIsNotNone(self.app.timetable_workspace)
+        self.assertEqual(len(self.app.timetable_workspace.current_sessions), len(result.sessions))
+
+    def test_question_paper_card_opens_generator(self) -> None:
+        self.app.open_module("question_paper")
+        self.app.update_idletasks()
+        self.assertIsInstance(self.app.question_paper_generator, QuestionPaperGenerator)
+        self.assertTrue(self.app.question_paper_generator.winfo_exists())
 
     def test_grid_reflows_on_narrow_width(self) -> None:
         self.app._reflow_cards(700)

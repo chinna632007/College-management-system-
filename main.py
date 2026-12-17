@@ -10,6 +10,9 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
+from cms_timetable.models import ScheduledSession
+from cms_timetable.service import TimetableService
+from cms_timetable.ui import TimetableWorkspace
 from db import check_connection
 from question_paper import QuestionPaperGenerator
 
@@ -470,7 +473,11 @@ class ModuleCard(RoundedPanel):
 class CMSApp(tk.Tk):
     """Main CMS window with a responsive standard-Tkinter dashboard."""
 
-    def __init__(self, db_checker=check_connection) -> None:
+    def __init__(
+        self,
+        db_checker=check_connection,
+        timetable_service: TimetableService | None = None,
+    ) -> None:
         super().__init__()
         self.title("College Management System")
         self.geometry("1160x740")
@@ -486,6 +493,10 @@ class CMSApp(tk.Tk):
         self._db_poll_job = None
         self._resize_job = None
         self._grid_columns = 0
+        self.timetable_service = timetable_service or TimetableService()
+        self._timetable_sessions: list[ScheduledSession] = []
+        self.timetable_workspace: TimetableWorkspace | None = None
+        self.question_paper_generator: QuestionPaperGenerator | None = None
 
         self._build_shell()
         self._build_dashboard()
@@ -724,11 +735,16 @@ class CMSApp(tk.Tk):
             self.cards_container.columnconfigure(col, weight=1, uniform="module_cards")
 
     def _clear_content(self) -> None:
+        self.timetable_workspace = None
+        self.question_paper_generator = None
         for child in self.content.winfo_children():
             if child is self.dashboard:
                 child.grid_forget()
             else:
                 child.destroy()
+
+    def _save_timetable_sessions(self, sessions: list[ScheduledSession]) -> None:
+        self._timetable_sessions = list(sessions)
 
     def show_dashboard(self) -> None:
         self.active_view = "dashboard"
@@ -742,6 +758,40 @@ class CMSApp(tk.Tk):
         self.active_view = key
         self._clear_content()
         module = MODULE_BY_KEY[key]
+
+        if key == "timetable":
+            page = tk.Frame(self.content, bg=COLORS["background"], padx=22, pady=14)
+            page.grid(row=0, column=0, sticky="nsew")
+            page.columnconfigure(0, weight=1)
+            page.rowconfigure(1, weight=1)
+
+            RoundedPill(
+                page,
+                text="\u2190  Back to Dashboard",
+                bg=COLORS["surface"],
+                fg=COLORS["text"],
+                outer_bg=COLORS["background"],
+                border="#CBD5E1",
+                hover_bg=COLORS["chip"],
+                command=self.show_dashboard,
+                padx=14,
+                pady=7,
+                radius=10,
+                font_spec=("Segoe UI", 9, "bold"),
+            ).grid(row=0, column=0, sticky="w", pady=(0, 10))
+
+            self.timetable_workspace = TimetableWorkspace(
+                page,
+                service=self.timetable_service,
+                colors=COLORS,
+                pill_cls=RoundedPill,
+                panel_cls=RoundedPanel,
+                on_back=self.show_dashboard,
+                initial_sessions=self._timetable_sessions,
+                on_sessions_change=self._save_timetable_sessions,
+            )
+            self.timetable_workspace.grid(row=1, column=0, sticky="nsew")
+            return
 
         page = tk.Frame(self.content, bg=COLORS["background"], padx=40, pady=32)
         page.grid(row=0, column=0, sticky="nsew")
