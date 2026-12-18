@@ -15,6 +15,18 @@ Edit `.env` with your PostgreSQL connection details (`DB_URL`, `DB_USER`, `DB_PA
 
 `requirements.txt` holds only what the app needs to run. Tools for testing and building the `.exe` (pytest, PyInstaller) are in `requirements-dev.txt`.
 
+## Saving timetable data (PostgreSQL)
+
+When `.env` is set up and PostgreSQL is reachable, the Time Table Generator saves its data and restores it the next time the app starts:
+
+- the setup (class, timings, subjects, teachers, rooms, fixed events), saved after every change;
+- the generated timetable that is on screen;
+- any saved draft or published schedules.
+
+The app creates two tables on first start, `cms_timetable_workspace` and `cms_timetable_schedules`, so there is nothing to run by hand. The data is stored as JSONB documents. Saving happens on a background thread, so the window never waits on the database.
+
+If PostgreSQL is not configured or cannot be reached at startup, the app still opens and works from memory, but nothing is saved. The reason is written to `cms.log` next to the app (`main.py`, or `CMS.exe`), together with any save errors. The status bar at the bottom shows whether the database connection is working.
+
 ## Time Table Generator
 
 Open **Time Table Generator** from the dashboard to configure subjects (theory and lab blocks), faculty/teachers, class details, and period/break timings across four steps (`1. Subjects`, `2. Staff / Teachers`, `3. Class & Timings`, `4. Generate & Design`). Generate or randomize conflict-free timetables in a background worker, customize the visual theme and corner radius, filter by cohort or faculty, and export the schedule as HTML.
