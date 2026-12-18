@@ -1,6 +1,17 @@
 # College Management System (CMS)
 
-Desktop shell built with Python (`tkinter`), PostgreSQL (`psycopg`), and packaged with PyInstaller.
+Desktop app built with Python (`tkinter`), PostgreSQL (`psycopg`), and packaged with PyInstaller.
+
+## What's included
+
+The dashboard currently has two modules:
+
+| Module | What it does |
+| --- | --- |
+| **Time Table Generator** | Builds conflict-free weekly class timetables from subjects, teachers and period timings. Saved in PostgreSQL. |
+| **Exam Paper Generator** | Generates a 40-mark mid-term question paper (Easy, Medium or Hard) from topics or lesson PDFs, with optional local Ollama AI. |
+
+Other college features, such as student records or attendance, are not part of this project yet.
 
 ## Setup & Run locally
 
@@ -26,6 +37,8 @@ When `.env` is set up and PostgreSQL is reachable, the Time Table Generator save
 The app creates two tables on first start, `cms_timetable_workspace` and `cms_timetable_schedules`, so there is nothing to run by hand. The data is stored as JSONB documents. Saving happens on a background thread, so the window never waits on the database.
 
 If PostgreSQL is not configured or cannot be reached at startup, the app still opens and works from memory, but nothing is saved. The reason is written to `cms.log` next to the app (`main.py`, or `CMS.exe`), together with any save errors. The status bar at the bottom shows whether the database connection is working.
+
+The Exam Paper Generator does not use the database. Papers are exported as text files.
 
 ## Time Table Generator
 
