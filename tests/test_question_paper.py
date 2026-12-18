@@ -1,14 +1,16 @@
 """Tests for the mid-term question paper builder."""
 
+import json
 import sys
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from question_paper import (
     build_midterm_paper,
     extract_pdf_text,
     extract_topics,
+    generate_with_ollama,
     parse_topics,
 )
 
@@ -142,6 +144,149 @@ class TestMidtermPaperBuilder(unittest.TestCase):
             ["Arrays", "Linked Lists", "Stacks", "Queues"],
         )
         self.assertIn("Data Structures", extract_topics("Data Structures\nStacks use nodes."))
+
+    def test_generates_paper_through_ollama_api(self) -> None:
+        generated_questions = {
+            "short_questions": [
+                f"Short question {index} about Stacks" for index in range(4)
+            ],
+            "long_questions": [
+                {
+                    "a": f"Long option A{index} about Stacks",
+                    "b": f"Long option B{index} about Stacks",
+                }
+                for index in range(3)
+            ],
+        }
+        response = json.dumps({
+            "response": json.dumps(generated_questions)
+        }).encode("utf-8")
+        fake_response = MagicMock()
+        fake_response.__enter__.return_value.read.return_value = response
+
+        with patch(
+            "question_paper.urllib_request.urlopen",
+            return_value=fake_response,
+        ) as mock_urlopen:
+            paper = generate_with_ollama(
+                "Computer Science",
+                "B.Sc. Year 2",
+                "90 minutes",
+                ["Stacks"],
+                difficulty="Hard",
+                base_url="http://localhost:11434",
+                model="llama3.2",
+            )
+
+        self.assertIn("Maximum Marks: 40", paper)
+        self.assertEqual(paper.count("[3 marks]"), 4)
+        self.assertEqual(paper.count("[8 marks]"), 6)
+        self.assertEqual(paper.count("[1 mark]"), 4)
+        self.assertIn("6. (a) Long option A0 about Stacks [8 marks]", paper)
+        self.assertIn("   (b) Long option B2 about Stacks [8 marks]", paper)
+        self.assertNotIn("\n9.", paper)
+        request = mock_urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "http://localhost:11434/api/generate")
+        payload = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(
+            payload["format"]["properties"]["short_questions"]["maxItems"],
+            4,
+        )
+        self.assertIn("Write the four short_questions in this order", payload["prompt"])
+        self.assertIn("At Hard difficulty, require deeper reasoning", payload["prompt"])
+        self.assertIn("Every question must explicitly name at least one provided topic", payload["prompt"])
+
+    def test_rejects_ollama_output_with_extra_short_questions(self) -> None:
+        generated_questions = {
+            "short_questions": [f"Short question {index}" for index in range(15)],
+            "long_questions": [{"a": "Option A", "b": "Option B"} for _ in range(3)],
+        }
+        response = json.dumps({
+            "response": json.dumps(generated_questions)
+        }).encode("utf-8")
+        fake_response = MagicMock()
+        fake_response.__enter__.return_value.read.return_value = response
+
+        with (
+            patch("question_paper.urllib_request.urlopen", return_value=fake_response),
+            self.assertRaisesRegex(RuntimeError, "exactly 4 short questions"),
+        ):
+            generate_with_ollama(
+                "Computer Science",
+                "B.Sc. Year 2",
+                "90 minutes",
+                ["Stacks"],
+            )
+
+    def test_rejects_duplicate_ollama_questions(self) -> None:
+        generated_questions = {
+            "short_questions": ["Explain stack operations"] * 4,
+            "long_questions": [
+                {
+                    "a": f"Option A{index} about Stack",
+                    "b": f"Option B{index} about Stack",
+                }
+                for index in range(3)
+            ],
+        }
+        response = json.dumps({
+            "response": json.dumps(generated_questions)
+        }).encode("utf-8")
+        fake_response = MagicMock()
+        fake_response.__enter__.return_value.read.return_value = response
+
+        with (
+            patch("question_paper.urllib_request.urlopen", return_value=fake_response),
+            self.assertRaisesRegex(RuntimeError, "repeated a question"),
+        ):
+            generate_with_ollama(
+                "Computer Science",
+                "B.Sc. Year 2",
+                "90 minutes",
+                ["Stacks"],
+            )
+
+    def test_ollama_programming_choices_are_generated_by_application(self) -> None:
+        generated_questions = {
+            "short_questions": [f"Explain stack concept {index}" for index in range(4)],
+        }
+        response = json.dumps({
+            "response": json.dumps(generated_questions)
+        }).encode("utf-8")
+        fake_response = MagicMock()
+        fake_response.__enter__.return_value.read.return_value = response
+
+        with patch(
+            "question_paper.urllib_request.urlopen",
+            return_value=fake_response,
+        ) as mock_urlopen:
+            paper = generate_with_ollama(
+                "Computer Science",
+                "B.Sc. Year 2",
+                "90 minutes",
+                ["Stack"],
+                difficulty="Hard",
+                include_programming=True,
+                programming_language="Python",
+            )
+
+        code_options = [
+            line for line in paper.splitlines()
+            if "(b)" in line and "Python program" in line
+        ]
+        self.assertEqual(len(code_options), 3)
+        self.assertEqual(paper.count("[3 marks]"), 4)
+        request_payload = json.loads(
+            mock_urlopen.call_args.args[0].data.decode("utf-8")
+        )
+        self.assertEqual(
+            set(request_payload["format"]["properties"]),
+            {"short_questions"},
+        )
+        self.assertIn(
+            "The application constructs Section B itself",
+            request_payload["prompt"],
+        )
 
     def test_extracts_text_from_selected_pdfs(self) -> None:
         class FakePage:
