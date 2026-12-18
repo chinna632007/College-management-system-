@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ctypes
+import logging
+from pathlib import Path
 import queue
 import sys
 import threading
@@ -12,10 +14,13 @@ from tkinter import ttk
 
 from cms_timetable.models import ScheduledSession
 from cms_timetable.service import TimetableService
+from cms_timetable.storage import PostgresTimetableStore
 from cms_timetable.ui import TimetableWorkspace
-from db import check_connection
+from db import build_connection_params, check_connection, get_connection, load_env
 from question_paper import QuestionPaperGenerator
 
+
+logger = logging.getLogger(__name__)
 
 MODULES = (
     {
@@ -23,10 +28,10 @@ MODULES = (
         "title": "Time Table Generator",
         "category": "SCHEDULING",
         "description": (
-            "Organize weekly class timetables, faculty allocations, and room "
-            "slots into conflict-free academic schedules."
+            "Build conflict-free weekly class timetables from your subjects, "
+            "teachers, and period timings, then export them as HTML."
         ),
-        "highlights": ("Weekly Grids", "Faculty Slots", "Room Sync"),
+        "highlights": ("Weekly Grids", "Teacher Slots", "HTML Export"),
         "cta": "Open Generator",
         "accent": "#4F46E5",
         "accent_hover": "#4338CA",
@@ -40,10 +45,10 @@ MODULES = (
         "title": "Exam Paper Generator",
         "category": "EXAMINATIONS",
         "description": (
-            "Design structured exam papers with balanced difficulty, section "
-            "blueprints, and customizable mark distributions."
+            "Generate a 40-mark mid-term question paper at Easy, Medium, or "
+            "Hard level from topics or lesson PDFs, with optional local AI."
         ),
-        "highlights": ("Blueprints", "Mark Splits", "Paper Sets"),
+        "highlights": ("40 Marks", "From PDFs", "Local AI"),
         "cta": "Open Generator",
         "accent": "#0D9488",
         "accent_hover": "#0F766E",
@@ -494,7 +499,9 @@ class CMSApp(tk.Tk):
         self._resize_job = None
         self._grid_columns = 0
         self.timetable_service = timetable_service or TimetableService()
-        self._timetable_sessions: list[ScheduledSession] = []
+        self._timetable_sessions: list[ScheduledSession] = (
+            self.timetable_service.load_current_timetable()
+        )
         self.timetable_workspace: TimetableWorkspace | None = None
         self.question_paper_generator: QuestionPaperGenerator | None = None
 
@@ -745,6 +752,7 @@ class CMSApp(tk.Tk):
 
     def _save_timetable_sessions(self, sessions: list[ScheduledSession]) -> None:
         self._timetable_sessions = list(sessions)
+        self.timetable_service.save_current_timetable(self._timetable_sessions)
 
     def show_dashboard(self) -> None:
         self.active_view = "dashboard"
@@ -929,6 +937,11 @@ class CMSApp(tk.Tk):
         self.db_status_label.configure(text=f"PostgreSQL: {message}")
 
     def destroy(self) -> None:
+        # Make sure queued timetable saves reach the database before the app exits.
+        try:
+            self.timetable_service.flush()
+        except Exception:
+            logger.exception("Could not finish saving timetable data.")
         for job_attr in ("_db_start_job", "_db_poll_job", "_resize_job"):
             job = getattr(self, job_attr, None)
             if job is not None:
@@ -944,9 +957,48 @@ class CMSApp(tk.Tk):
             self.show_dashboard()
 
 
+def build_timetable_service() -> TimetableService:
+    """Save timetable data in PostgreSQL when it is configured and reachable.
+
+    Otherwise fall back to the in-memory service (nothing is saved), so the app
+    still starts without a database.
+    """
+    load_env()
+    try:
+        build_connection_params()
+    except ValueError as exc:
+        logger.warning("PostgreSQL is not configured (%s); timetable data will not be saved.", exc)
+        return TimetableService()
+    try:
+        store = PostgresTimetableStore(lambda: get_connection(connect_timeout=3))
+        store.ensure_schema()
+    except Exception:
+        logger.exception("Could not prepare the PostgreSQL tables; timetable data will not be saved.")
+        return TimetableService()
+    logger.info("Timetable data is saved in PostgreSQL.")
+    return TimetableService(store=store)
+
+
+def _configure_logging() -> None:
+    """Write warnings and errors to cms.log next to the app (the .exe has no console)."""
+    if getattr(sys, "frozen", False):
+        base = Path(sys.executable).resolve().parent
+    else:
+        base = Path(__file__).resolve().parent
+    try:
+        logging.basicConfig(
+            filename=base / "cms.log",
+            level=logging.INFO,
+            format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        )
+    except OSError:
+        pass
+
+
 def main() -> None:
+    _configure_logging()
     enable_windows_dpi_awareness()
-    app = CMSApp()
+    app = CMSApp(timetable_service=build_timetable_service())
     app.bind("<Escape>", app.on_escape)
     app.mainloop()
 

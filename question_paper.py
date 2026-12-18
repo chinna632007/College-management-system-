@@ -6,8 +6,10 @@ from collections import Counter
 import json
 import os
 from pathlib import Path
+import queue
 import re
 import socket
+import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 from urllib import error as urllib_error
@@ -42,6 +44,9 @@ FILL_IN_FALLBACKS = (
 )
 
 DIFFICULTY_LEVELS = ("Easy", "Medium", "Hard")
+
+# Local models on modest laptops can take well over a minute to answer.
+OLLAMA_TIMEOUT_SECONDS = 180
 
 
 def parse_topics(raw_topics: str) -> list[str]:
@@ -178,7 +183,7 @@ def generate_with_ollama(
     programming_language: str = "Python",
     base_url: str = "",
     model: str = "",
-    timeout: float = 60,
+    timeout: float = OLLAMA_TIMEOUT_SECONDS,
 ) -> str:
     """Generate questions locally, then format them into the fixed 40-mark paper."""
     subject = subject.strip()
@@ -1108,6 +1113,40 @@ def build_midterm_paper(
     )
 
 
+def produce_paper(
+    values: dict[str, str],
+    raw_topics: str,
+    pdf_paths: tuple[str, ...],
+    include_programming: bool,
+    use_ollama: bool,
+) -> str:
+    """Do all the slow work (PDF reading and paper generation) without touching Tk.
+
+    Everything is passed in as plain values so this is safe to run in a worker thread.
+    """
+    source_text = extract_pdf_text(pdf_paths)
+    topics = parse_topics(raw_topics)
+    if not topics and source_text:
+        topics = extract_topics(source_text)
+    common_args = (
+        values["subject"],
+        values["course"],
+        values["duration"],
+        topics,
+        source_text,
+        values["difficulty"],
+        include_programming,
+        values["programming_language"],
+    )
+    if use_ollama:
+        return generate_with_ollama(
+            *common_args,
+            values["ollama_url"],
+            values["ollama_model"],
+        )
+    return build_midterm_paper(*common_args)
+
+
 class QuestionPaperGenerator(tk.Frame):
     """Tkinter screen for entering lessons and generating a mid-term paper."""
 
@@ -1116,6 +1155,9 @@ class QuestionPaperGenerator(tk.Frame):
         self.columnconfigure(0, weight=1)
         self.pdf_paths: tuple[str, ...] = ()
         self.paper: str | None = None
+        self._generating = False
+        self._results: queue.Queue[tuple[str, str]] = queue.Queue()
+        self._poll_job = None
         self._build_form()
         self._build_preview()
 
@@ -1348,7 +1390,7 @@ class QuestionPaperGenerator(tk.Frame):
 
         actions = tk.Frame(self, bg=COLORS["background"])
         actions.grid(row=3, column=0, sticky="ew", pady=(10, 10))
-        tk.Button(
+        self.generate_button = tk.Button(
             actions,
             text="Generate Mid Paper",
             command=self.generate,
@@ -1356,13 +1398,15 @@ class QuestionPaperGenerator(tk.Frame):
             fg="#FFFFFF",
             activebackground=COLORS["accent_hover"],
             activeforeground="#FFFFFF",
+            disabledforeground="#CFEDE9",
             relief="flat",
             bd=0,
             padx=16,
             pady=8,
             font=("Segoe UI", 9, "bold"),
             cursor="hand2",
-        ).pack(side="left")
+        )
+        self.generate_button.pack(side="left")
         self.export_button = tk.Button(
             actions,
             text="Export as Text",
@@ -1463,36 +1507,84 @@ class QuestionPaperGenerator(tk.Frame):
             self.pdf_status.configure(text=f"{len(self.pdf_paths)} PDF(s): {names}")
 
     def generate(self) -> None:
-        try:
-            source_text = extract_pdf_text(self.pdf_paths)
-            topics = parse_topics(self.topics_input.get("1.0", "end-1c"))
-            if not topics and source_text:
-                topics = extract_topics(source_text)
-            common_args = (
-                self.variables["subject"].get(),
-                self.variables["course"].get(),
-                self.variables["duration"].get(),
-                topics,
-                source_text,
-                self.variables["difficulty"].get(),
-                self.include_programming.get(),
-                self.variables["programming_language"].get(),
-            )
-            if self.use_ollama.get():
-                paper = generate_with_ollama(
-                    *common_args,
-                    self.variables["ollama_url"].get(),
-                    self.variables["ollama_model"].get(),
-                )
-            else:
-                paper = build_midterm_paper(*common_args)
-        except (OSError, RuntimeError, ValueError) as exc:
-            messagebox.showerror("Could not generate paper", str(exc), parent=self)
+        """Start generating in a worker thread so the window never freezes."""
+        if self._generating:
             return
 
-        self.paper = paper
-        self._set_preview(paper)
+        # Read every widget value here on the UI thread; the worker only gets plain data.
+        values = {key: variable.get() for key, variable in self.variables.items()}
+        raw_topics = self.topics_input.get("1.0", "end-1c")
+        pdf_paths = self.pdf_paths
+        include_programming = self.include_programming.get()
+        use_ollama = self.use_ollama.get()
+
+        self._set_generating(True)
+        if use_ollama:
+            self._set_preview(
+                "Generating with Ollama... this can take a minute or two on a "
+                "modest laptop. You can keep using the window."
+            )
+        else:
+            self._set_preview("Generating paper...")
+
+        results = self._results
+
+        def worker() -> None:
+            try:
+                paper = produce_paper(
+                    values, raw_topics, pdf_paths, include_programming, use_ollama
+                )
+            except (OSError, RuntimeError, ValueError) as exc:
+                results.put(("error", str(exc)))
+            except Exception as exc:  # keep the UI from waiting forever on a bug
+                results.put(("error", f"Unexpected error: {exc}"))
+            else:
+                results.put(("ok", paper))
+
+        threading.Thread(target=worker, daemon=True).start()
+        self._poll_job = self.after(100, self._poll_result)
+
+    def _set_generating(self, generating: bool) -> None:
+        self._generating = generating
+        self.generate_button.configure(
+            state="disabled" if generating else "normal",
+            text="Generating..." if generating else "Generate Mid Paper",
+        )
+
+    def _poll_result(self) -> None:
+        self._poll_job = None
+        if not self.winfo_exists():
+            return
+        try:
+            status, payload = self._results.get_nowait()
+        except queue.Empty:
+            self._poll_job = self.after(100, self._poll_result)
+            return
+
+        self._set_generating(False)
+        if status == "error":
+            if self.paper:
+                self._set_preview(self.paper)
+            else:
+                self._set_preview(
+                    "Enter topics or select one or more lesson PDFs, then click "
+                    "'Generate Mid Paper' to preview the exam."
+                )
+            messagebox.showerror("Could not generate paper", payload, parent=self)
+            return
+
+        self.paper = payload
+        self._set_preview(payload)
         self.export_button.configure(state="normal")
+
+    def destroy(self) -> None:
+        if self._poll_job is not None:
+            try:
+                self.after_cancel(self._poll_job)
+            except tk.TclError:
+                pass
+            self._poll_job = None
+        super().destroy()
 
     def _set_preview(self, paper: str) -> None:
         self.preview.configure(state="normal")
