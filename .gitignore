@@ -11,8 +11,6 @@ __pycache__/
 build/
 develop-eggs/
 dist/
-*.spec
-*.log
 downloads/
 eggs/
 .eggs/
