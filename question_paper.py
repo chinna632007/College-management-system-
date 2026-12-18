@@ -275,8 +275,11 @@ def generate_with_ollama(
         f"{long_question_instruction}\n"
         "At Hard difficulty, require deeper reasoning with concrete constraints, "
         "evidence, trade-offs, counterexamples, or justified design decisions. Do not "
-        "make all Hard questions generic 'analyze/evaluate' prompts. Keep every item "
-        "accurate for the subject, chosen topics, and supplied lesson."
+        "make all Hard questions generic 'analyze/evaluate' prompts. Every question "
+        "must explicitly name at least one provided topic and stay directly about that "
+        "topic. Distribute questions across the selected topics so each appears at "
+        "least once; do not substitute unrelated concepts or generic subject questions. "
+        "Keep every item accurate for the subject, chosen topics, and supplied lesson."
     )
     payload = json.dumps(
         {
@@ -380,6 +383,29 @@ def generate_with_ollama(
         all_questions.extend(
             question for pair in long_options for question in pair
         )
+    paper_questions = all_questions.copy()
+    if include_programming:
+        paper_questions.extend(
+            question for pair in long_options for question in pair
+        )
+    irrelevant_questions = [
+        question for question in paper_questions
+        if not _mentions_selected_topic(question, clean_topics)
+    ]
+    if irrelevant_questions:
+        raise RuntimeError(
+            "Ollama returned questions that do not mention the selected topics. "
+            "Try again, add a more specific topic, or use the built-in generator."
+        )
+    missing_topics = [
+        topic for topic in clean_topics
+        if not any(_mentions_selected_topic(question, [topic]) for question in paper_questions)
+    ]
+    if missing_topics:
+        raise RuntimeError(
+            "Ollama did not cover every selected topic: "
+            f"{', '.join(missing_topics)}. Try again or use fewer, more specific topics."
+        )
     normalized_questions = [
         re.sub(r"\W+", " ", question.casefold()).strip()
         for question in all_questions
@@ -436,6 +462,16 @@ def _topic_evidence(source_text: str, topics: list[str]) -> dict[str, list[str]]
         ]
         evidence[topic] = list(dict.fromkeys(matches))
     return evidence
+
+
+def _mentions_selected_topic(question: str, topics: list[str]) -> bool:
+    for topic in topics:
+        if _topic_pattern(topic).search(question):
+            return True
+        exact_topic = r"(?<!\w)" + re.escape(topic) + r"(?!\w)"
+        if re.search(exact_topic, question, re.IGNORECASE):
+            return True
+    return False
 
 
 def _evidence_excerpt(sentence: str, limit: int = 220) -> str:
@@ -854,7 +890,8 @@ def _long_question_options(
         else ""
     )
     programming_option = (
-        f"{context}write a {programming_language} program to {task}; {requirements}."
+        f"{context}Using {programming_topic}, write a {programming_language} "
+        f"program to {task}; {requirements}."
     )
     return option_a, programming_option
 
