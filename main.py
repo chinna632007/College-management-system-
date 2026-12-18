@@ -28,10 +28,10 @@ MODULES = (
         "title": "Time Table Generator",
         "category": "SCHEDULING",
         "description": (
-            "Organize weekly class timetables, faculty allocations, and room "
-            "slots into conflict-free academic schedules."
+            "Build conflict-free weekly class timetables from your subjects, "
+            "teachers, and period timings, then export them as HTML."
         ),
-        "highlights": ("Weekly Grids", "Faculty Slots", "Room Sync"),
+        "highlights": ("Weekly Grids", "Teacher Slots", "HTML Export"),
         "cta": "Open Generator",
         "accent": "#4F46E5",
         "accent_hover": "#4338CA",
@@ -45,10 +45,10 @@ MODULES = (
         "title": "Exam Paper Generator",
         "category": "EXAMINATIONS",
         "description": (
-            "Design structured exam papers with balanced difficulty, section "
-            "blueprints, and customizable mark distributions."
+            "Generate a 40-mark mid-term question paper at Easy, Medium, or "
+            "Hard level from topics or lesson PDFs, with optional local AI."
         ),
-        "highlights": ("Blueprints", "Mark Splits", "Paper Sets"),
+        "highlights": ("40 Marks", "From PDFs", "Local AI"),
         "cta": "Open Generator",
         "accent": "#0D9488",
         "accent_hover": "#0F766E",
