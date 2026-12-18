@@ -1,10 +1,15 @@
-"""In-memory Python service for timetable validation, generation, and session storage."""
+"""Python service for timetable validation, generation, and session storage.
+
+By default everything lives in memory. Pass a store (see `cms_timetable.storage`)
+to keep the setup data and saved schedules across restarts.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time
-from typing import Any
+import logging
+from typing import Any, Protocol
 
 from cms_timetable.models import (
     AcademicTerm,
@@ -31,6 +36,12 @@ from cms_timetable.scheduler import (
 from cms_timetable.validator import validate_inputs, validate_schedule
 
 
+logger = logging.getLogger(__name__)
+
+# The generated timetable currently shown in the app is kept as a draft with this name.
+CURRENT_TIMETABLE_NAME = "Current timetable"
+
+
 @dataclass
 class WorkspaceDataset:
     terms: tuple[AcademicTerm, ...]
@@ -43,6 +54,26 @@ class WorkspaceDataset:
     cohort_requirements: tuple[CohortSubjectRequirement, ...]
     fixed_events: tuple[FixedEvent, ...]
     schedules: tuple[SavedScheduleSummary, ...]
+
+
+class TimetableStore(Protocol):
+    """Where timetable data is saved. Writes must not block the caller."""
+
+    def load_dataset(self) -> WorkspaceDataset | None: ...
+
+    def save_dataset(self, dataset: WorkspaceDataset) -> None: ...
+
+    def load_schedules(
+        self,
+    ) -> dict[int, tuple[SavedScheduleSummary, tuple[ScheduledSession, ...]]]: ...
+
+    def save_schedule(
+        self,
+        summary: SavedScheduleSummary,
+        sessions: tuple[ScheduledSession, ...],
+    ) -> None: ...
+
+    def flush(self, timeout: float = 10.0) -> bool: ...
 
 
 def _current_academic_year(today: date | None = None) -> str:
@@ -112,31 +143,81 @@ def _default_dataset() -> WorkspaceDataset:
 
 
 class TimetableService:
-    """In-memory service boundary for validation, generation, and draft/published schedules."""
+    """Service boundary for validation, generation, and draft/published schedules."""
 
-    def __init__(self, initial_dataset: WorkspaceDataset | None = None) -> None:
-        self._dataset = initial_dataset or _default_dataset()
+    def __init__(
+        self,
+        initial_dataset: WorkspaceDataset | None = None,
+        store: TimetableStore | None = None,
+    ) -> None:
+        self._store = store
+        self._ds = initial_dataset or _default_dataset()
         self._saved_schedules: dict[int, tuple[SavedScheduleSummary, tuple[ScheduledSession, ...]]] = {}
         self._next_schedule_id = 1
+        if store is not None:
+            self._restore_from_store(restore_dataset=initial_dataset is None)
+
+    def _restore_from_store(self, restore_dataset: bool) -> None:
+        """Load saved data once at startup.
+
+        If the store cannot be read, run in memory only. Keeping the store on would
+        let the first edit overwrite whatever is saved with the sample data.
+        """
+        assert self._store is not None
+        try:
+            saved_dataset = self._store.load_dataset() if restore_dataset else None
+            schedules = self._store.load_schedules()
+        except Exception:
+            logger.exception(
+                "Could not load timetable data from the store; changes will not be saved."
+            )
+            self._store = None
+            return
+        if saved_dataset is not None:
+            self._ds = saved_dataset
+        self._saved_schedules = dict(schedules)
+        self._next_schedule_id = max(self._saved_schedules, default=0) + 1
+
+    @property
+    def _dataset(self) -> WorkspaceDataset:
+        return self._ds
+
+    @_dataset.setter
+    def _dataset(self, value: WorkspaceDataset) -> None:
+        # Every change to the setup data goes through here, so it is saved in one place.
+        self._ds = value
+        if self._store is not None:
+            self._store.save_dataset(value)
+
+    def _persist_schedule(self, schedule_id: int) -> None:
+        if self._store is not None and schedule_id in self._saved_schedules:
+            summary, sessions = self._saved_schedules[schedule_id]
+            self._store.save_schedule(summary, sessions)
+
+    def flush(self) -> None:
+        """Wait for pending saves to finish (call before the app exits)."""
+        if self._store is not None:
+            self._store.flush()
 
     def load_workspace(self, term_id: int | None = None) -> WorkspaceDataset:
         summaries = tuple(
             summary
             for summary, _ in sorted(self._saved_schedules.values(), key=lambda item: item[0].id, reverse=True)
         )
-        self._dataset = WorkspaceDataset(
-            terms=self._dataset.terms,
-            departments=self._dataset.departments,
-            time_slots=self._dataset.time_slots,
-            rooms=self._dataset.rooms,
-            cohorts=self._dataset.cohorts,
-            subjects=self._dataset.subjects,
-            faculty=self._dataset.faculty,
-            cohort_requirements=self._dataset.cohort_requirements,
-            fixed_events=self._dataset.fixed_events,
+        # Assign _ds directly: reloading the view must not trigger a save.
+        self._ds = WorkspaceDataset(
+            terms=self._ds.terms,
+            departments=self._ds.departments,
+            time_slots=self._ds.time_slots,
+            rooms=self._ds.rooms,
+            cohorts=self._ds.cohorts,
+            subjects=self._ds.subjects,
+            faculty=self._ds.faculty,
+            cohort_requirements=self._ds.cohort_requirements,
+            fixed_events=self._ds.fixed_events,
             schedules=summaries,
         )
-        return self._dataset
+        return self._ds
 
     def _select_term(self, dataset: WorkspaceDataset, term_id: int | None) -> AcademicTerm | None:
         if term_id is not None:
@@ -248,6 +329,7 @@ class TimetableService:
             published_at=None,
         )
         self._saved_schedules[target_id] = (summary, tuple(sessions))
+        self._persist_schedule(target_id)
         return target_id
 
     def publish_schedule(self, schedule_id: int) -> None:
@@ -267,11 +349,38 @@ class TimetableService:
             published_at=now,
         )
         self._saved_schedules[schedule_id] = (updated, sessions)
+        self._persist_schedule(schedule_id)
 
     def load_schedule(self, schedule_id: int) -> tuple[SavedScheduleSummary, tuple[ScheduledSession, ...]]:
         if schedule_id not in self._saved_schedules:
             raise ValueError(f"Schedule {schedule_id} not found.")
         return self._saved_schedules[schedule_id]
+
+    # ------------------------------------------------------------------
+    # The generated timetable that is currently shown in the app
+    # ------------------------------------------------------------------
+    def _current_timetable_id(self) -> int | None:
+        for schedule_id, (summary, _) in self._saved_schedules.items():
+            if summary.name == CURRENT_TIMETABLE_NAME:
+                return schedule_id
+        return None
+
+    def save_current_timetable(self, sessions: list[ScheduledSession] | tuple[ScheduledSession, ...]) -> None:
+        """Remember the timetable on screen (an empty list clears it)."""
+        term_id = self._dataset.terms[0].id if self._dataset.terms else 1
+        self.save_draft(
+            term_id,
+            CURRENT_TIMETABLE_NAME,
+            tuple(sessions),
+            0.0,
+            schedule_id=self._current_timetable_id(),
+        )
+
+    def load_current_timetable(self) -> list[ScheduledSession]:
+        schedule_id = self._current_timetable_id()
+        if schedule_id is None:
+            return []
+        return list(self._saved_schedules[schedule_id][1])
 
     def create_standard_slots_for_term(self, term_id: int) -> None:
         """Replace only this term's slots with the standard P1-P7 + break layout."""
