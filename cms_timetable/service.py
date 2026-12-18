@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import datetime, time
+from datetime import date, datetime, time
 from typing import Any
 
 from cms_timetable.models import (
@@ -45,11 +45,18 @@ class WorkspaceDataset:
     schedules: tuple[SavedScheduleSummary, ...]
 
 
+def _current_academic_year(today: date | None = None) -> str:
+    """Academic year label such as '2026-27' (the year is assumed to start in June)."""
+    today = today or date.today()
+    start_year = today.year if today.month >= 6 else today.year - 1
+    return f"{start_year}-{str(start_year + 1)[-2:]}"
+
+
 def _default_dataset() -> WorkspaceDataset:
     term = AcademicTerm(
         id=1,
         name="5TH SEMESTER",
-        academic_year="2026-27",
+        academic_year=_current_academic_year(),
         semester="5TH SEMESTER",
         program="DIPLOMA \u2022 CSE",
         shift="I SHIFT",
@@ -267,19 +274,26 @@ class TimetableService:
         return self._saved_schedules[schedule_id]
 
     def create_standard_slots_for_term(self, term_id: int) -> None:
-        slots = (
-            TimeSlot(1, term_id, 1, "P1", time(9, 0), time(9, 50)),
-            TimeSlot(2, term_id, 2, "P2", time(9, 50), time(10, 40)),
-            TimeSlot(3, term_id, 3, "P3", time(10, 40), time(11, 30)),
-            TimeSlot(4, term_id, 4, "P4", time(11, 30), time(12, 20)),
-            TimeSlot(5, term_id, 5, "BRK", time(12, 20), time(13, 0), is_break=True),
-            TimeSlot(6, term_id, 6, "P5", time(13, 0), time(13, 50)),
-            TimeSlot(7, term_id, 7, "P6", time(13, 50), time(14, 40)),
-            TimeSlot(8, term_id, 8, "P7", time(14, 40), time(15, 30)),
+        """Replace only this term's slots with the standard P1-P7 + break layout."""
+        other_slots = tuple(s for s in self._dataset.time_slots if s.term_id != term_id)
+        base_id = max((s.id for s in other_slots), default=0)
+        layout = (
+            ("P1", time(9, 0), time(9, 50), False),
+            ("P2", time(9, 50), time(10, 40), False),
+            ("P3", time(10, 40), time(11, 30), False),
+            ("P4", time(11, 30), time(12, 20), False),
+            ("BRK", time(12, 20), time(13, 0), True),
+            ("P5", time(13, 0), time(13, 50), False),
+            ("P6", time(13, 50), time(14, 40), False),
+            ("P7", time(14, 40), time(15, 30), False),
+        )
+        new_slots = tuple(
+            TimeSlot(base_id + order, term_id, order, label, start, end, is_break=is_break)
+            for order, (label, start, end, is_break) in enumerate(layout, start=1)
         )
         self._dataset = replace(
             self._dataset,
-            time_slots=slots,
+            time_slots=tuple(sorted(other_slots + new_slots, key=lambda s: (s.term_id, s.slot_order))),
         )
 
     # ------------------------------------------------------------------
@@ -287,6 +301,43 @@ class TimetableService:
     # ------------------------------------------------------------------
     def _next_id(self, items: tuple[Any, ...]) -> int:
         return max((item.id for item in items), default=0) + 1
+
+    def _detach_from_fixed_events(
+        self,
+        *,
+        cohort_id: int | None = None,
+        faculty_id: int | None = None,
+        room_id: int | None = None,
+        subject_id: int | None = None,
+    ) -> tuple[FixedEvent, ...]:
+        """Remove references to a deleted item from fixed events.
+
+        An event that no longer targets any cohort, teacher or room would block
+        nothing, so it is dropped instead of being left behind as a dead entry.
+        """
+        kept: list[FixedEvent] = []
+        for event in self._dataset.fixed_events:
+            changes: dict[str, None] = {}
+            if cohort_id is not None and event.cohort_id == cohort_id:
+                changes["cohort_id"] = None
+            if faculty_id is not None and event.faculty_id == faculty_id:
+                changes["faculty_id"] = None
+            if room_id is not None and event.room_id == room_id:
+                changes["room_id"] = None
+            if subject_id is not None and event.subject_id == subject_id:
+                changes["subject_id"] = None
+            if changes:
+                event = replace(event, **changes)
+                touched_target = any(key != "subject_id" for key in changes)
+                has_target = (
+                    event.cohort_id is not None
+                    or event.faculty_id is not None
+                    or event.room_id is not None
+                )
+                if touched_target and not has_target:
+                    continue
+            kept.append(event)
+        return tuple(kept)
 
     def update_term(
         self,
@@ -398,7 +449,19 @@ class TimetableService:
         return room
 
     def delete_room(self, room_id: int) -> None:
-        self._dataset = replace(self._dataset, rooms=tuple(r for r in self._dataset.rooms if r.id != room_id))
+        self._dataset = replace(
+            self._dataset,
+            rooms=tuple(r for r in self._dataset.rooms if r.id != room_id),
+            cohorts=tuple(
+                replace(c, default_room_id=None) if c.default_room_id == room_id else c
+                for c in self._dataset.cohorts
+            ),
+            cohort_requirements=tuple(
+                replace(req, preferred_room_id=None) if req.preferred_room_id == room_id else req
+                for req in self._dataset.cohort_requirements
+            ),
+            fixed_events=self._detach_from_fixed_events(room_id=room_id),
+        )
 
     def upsert_cohort(
         self,
@@ -423,7 +486,14 @@ class TimetableService:
         return cohort
 
     def delete_cohort(self, cohort_id: int) -> None:
-        self._dataset = replace(self._dataset, cohorts=tuple(c for c in self._dataset.cohorts if c.id != cohort_id))
+        self._dataset = replace(
+            self._dataset,
+            cohorts=tuple(c for c in self._dataset.cohorts if c.id != cohort_id),
+            cohort_requirements=tuple(
+                req for req in self._dataset.cohort_requirements if req.cohort_id != cohort_id
+            ),
+            fixed_events=self._detach_from_fixed_events(cohort_id=cohort_id),
+        )
 
     def upsert_subject(
         self,
@@ -474,6 +544,10 @@ class TimetableService:
                 replace(f, subject_ids=tuple(sid for sid in f.subject_ids if sid != subject_id))
                 for f in self._dataset.faculty
             ),
+            cohort_requirements=tuple(
+                req for req in self._dataset.cohort_requirements if req.subject_id != subject_id
+            ),
+            fixed_events=self._detach_from_fixed_events(subject_id=subject_id),
         )
 
     def update_subject_by_id(
@@ -552,7 +626,11 @@ class TimetableService:
         return fac
 
     def delete_faculty(self, faculty_id: int) -> None:
-        self._dataset = replace(self._dataset, faculty=tuple(f for f in self._dataset.faculty if f.id != faculty_id))
+        self._dataset = replace(
+            self._dataset,
+            faculty=tuple(f for f in self._dataset.faculty if f.id != faculty_id),
+            fixed_events=self._detach_from_fixed_events(faculty_id=faculty_id),
+        )
 
     def update_faculty_by_id(
         self,
@@ -587,8 +665,14 @@ class TimetableService:
     def add_faculty_unavailability(self, faculty_id: int, day: str, start_time: time, end_time: time) -> None:
         if end_time <= start_time:
             raise ValueError("End time must be after start time.")
+        if not any(f.id == faculty_id for f in self._dataset.faculty):
+            raise ValueError(f"Teacher {faculty_id} not found.")
+        next_availability_id = max(
+            (a.id for f in self._dataset.faculty for a in f.availabilities),
+            default=0,
+        ) + 1
         new_av = FacultyAvailability(
-            id=int(datetime.now().timestamp() * 1000) % 1000000,
+            id=next_availability_id,
             faculty_id=faculty_id,
             day=day.strip(),
             start_time=start_time,
@@ -644,7 +728,14 @@ class TimetableService:
         return self.load_workspace()
 
     def clear_all_inputs(self) -> WorkspaceDataset:
-        term = AcademicTerm(id=1, name="5TH SEMESTER", academic_year="2026-27", semester="5TH SEMESTER", program="DIPLOMA • CSE", shift="I SHIFT")
+        term = AcademicTerm(
+            id=1,
+            name="5TH SEMESTER",
+            academic_year=_current_academic_year(),
+            semester="5TH SEMESTER",
+            program="DIPLOMA \u2022 CSE",
+            shift="I SHIFT",
+        )
         self._dataset = WorkspaceDataset(
             terms=(term,),
             departments=(),
@@ -667,12 +758,27 @@ class TimetableService:
         working_days: tuple[str, ...],
         periods_per_day: int,
         break_after: int,
+        academic_year: str | None = None,
     ) -> WorkspaceDataset:
-        """Configure term, slots (P1..PN + BRK), default class, and rooms in one step."""
+        """Configure term, slots (P1..PN + BRK), default class, and rooms in one step.
+
+        `academic_year` defaults to the existing term's year, or the current
+        academic year when there is no term yet.
+        """
+        if periods_per_day < 1:
+            raise ValueError("Periods per day must be at least 1.")
+
+        existing_term = self._dataset.terms[0] if self._dataset.terms else None
+        term_id = existing_term.id if existing_term else 1
+        year = (
+            (academic_year or "").strip()
+            or (existing_term.academic_year if existing_term and existing_term.academic_year else "")
+            or _current_academic_year()
+        )
         term = AcademicTerm(
-            id=1,
+            id=term_id,
             name=semester.strip() or "Semester 1",
-            academic_year="2026-27",
+            academic_year=year,
             semester=semester.strip() or "Semester 1",
             program=program.strip() or "COLLEGE",
             shift="",
@@ -685,15 +791,25 @@ class TimetableService:
         for p in range(1, periods_per_day + 1):
             st = time(hour, minute)
             total_min = hour * 60 + minute + 50
+            if total_min >= 24 * 60:
+                raise ValueError(
+                    f"{periods_per_day} periods do not fit in one day starting at 09:00. "
+                    "Use fewer periods per day."
+                )
             et = time(total_min // 60, total_min % 60)
-            slots.append(TimeSlot(order, 1, order, f"P{p}", st, et, is_break=False))
+            slots.append(TimeSlot(order, term_id, order, f"P{p}", st, et, is_break=False))
             order += 1
             hour, minute = total_min // 60, total_min % 60
             if break_after > 0 and p == break_after and p < periods_per_day:
                 bst = time(hour, minute)
                 btotal = hour * 60 + minute + 40
+                if btotal >= 24 * 60:
+                    raise ValueError(
+                        f"{periods_per_day} periods do not fit in one day starting at 09:00. "
+                        "Use fewer periods per day."
+                    )
                 bet = time(btotal // 60, btotal % 60)
-                slots.append(TimeSlot(order, 1, order, "BRK", bst, bet, is_break=True))
+                slots.append(TimeSlot(order, term_id, order, "BRK", bst, bet, is_break=True))
                 order += 1
                 hour, minute = btotal // 60, btotal % 60
 
