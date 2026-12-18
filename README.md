@@ -26,7 +26,7 @@ ollama pull llama3.2
 ollama serve
 ```
 
-In the Exam Paper Generator, enable **Generate with local Ollama AI**, then confirm the Ollama URL and model. The default URL is `http://localhost:11434` and the default model is `llama3.2`. These can also be configured with `OLLAMA_URL` (or `OLLAMA_HOST`) and `OLLAMA_MODEL` environment variables. Ollama generates questions from the selected topics and lesson text; every question must name a selected topic, and every selected topic must appear in the paper. Off-topic or incomplete output is rejected. The application fixes the paper layout, question counts, and marks. Leave Ollama disabled to use the built-in generator.
+In the Exam Paper Generator, enable **Generate with local Ollama AI**, then confirm the Ollama URL and model. The default URL is `http://localhost:11434` and the default model is `llama3.2`. These can also be configured with `OLLAMA_URL` (or `OLLAMA_HOST`) and `OLLAMA_MODEL` environment variables. Ollama is prompted to use the selected topics and lesson text, and to distribute questions across the topics. The application fixes the paper layout, question counts, and marks. Leave Ollama disabled to use the built-in generator.
 
 ## Build Windows `.exe`
 

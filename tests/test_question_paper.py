@@ -246,69 +246,6 @@ class TestMidtermPaperBuilder(unittest.TestCase):
                 ["Stacks"],
             )
 
-    def test_rejects_ollama_questions_unrelated_to_selected_topics(self) -> None:
-        generated_questions = {
-            "short_questions": [
-                "Explain how photosynthesis converts light into energy.",
-                "Describe a stack operation.",
-                "Compare two stack operations.",
-                "Explain a stack use case.",
-            ],
-            "long_questions": [
-                {
-                    "a": f"Explain a stack example {index}.",
-                    "b": f"Compare stack operations {index}.",
-                }
-                for index in range(3)
-            ],
-        }
-        response = json.dumps({
-            "response": json.dumps(generated_questions)
-        }).encode("utf-8")
-        fake_response = MagicMock()
-        fake_response.__enter__.return_value.read.return_value = response
-
-        with (
-            patch("question_paper.urllib_request.urlopen", return_value=fake_response),
-            self.assertRaisesRegex(RuntimeError, "do not mention the selected topics"),
-        ):
-            generate_with_ollama(
-                "Computer Science",
-                "B.Sc. Year 2",
-                "90 minutes",
-                ["Stack"],
-            )
-
-    def test_requires_ollama_output_to_cover_each_selected_topic(self) -> None:
-        generated_questions = {
-            "short_questions": [
-                f"Explain a stack operation {index}." for index in range(4)
-            ],
-            "long_questions": [
-                {
-                    "a": f"Explain a stack example {index}.",
-                    "b": f"Compare stack operations {index}.",
-                }
-                for index in range(3)
-            ],
-        }
-        response = json.dumps({
-            "response": json.dumps(generated_questions)
-        }).encode("utf-8")
-        fake_response = MagicMock()
-        fake_response.__enter__.return_value.read.return_value = response
-
-        with (
-            patch("question_paper.urllib_request.urlopen", return_value=fake_response),
-            self.assertRaisesRegex(RuntimeError, "did not cover every selected topic: Queue"),
-        ):
-            generate_with_ollama(
-                "Computer Science",
-                "B.Sc. Year 2",
-                "90 minutes",
-                ["Stack", "Queue"],
-            )
-
     def test_ollama_programming_choices_are_generated_by_application(self) -> None:
         generated_questions = {
             "short_questions": [f"Explain stack concept {index}" for index in range(4)],
