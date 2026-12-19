@@ -11,23 +11,23 @@ import re
 import socket
 import threading
 import tkinter as tk
-from tkinter import filedialog, messagebox, scrolledtext, ttk
+from tkinter import filedialog, messagebox, ttk
 from urllib import error as urllib_error
 from urllib import request as urllib_request
 
 
 COLORS = {
-    "background": "#E7ECF4",
-    "surface": "#F5F7FB",
+    "background": "#EDF2F8",
+    "surface": "#FFFFFF",
     "text": "#1E293B",
     "secondary": "#526075",
     "muted": "#64748B",
-    "border": "#CDD7E5",
+    "border": "#D2DCE9",
     "accent": "#0D9488",
     "accent_hover": "#0F766E",
-    "tint": "#DDF0EE",
-    "button": "#E3ECEC",
-    "button_hover": "#D0E2E1",
+    "tint": "#E4F4F2",
+    "button": "#E8F1F0",
+    "button_hover": "#D5E6E3",
 }
 
 STOP_WORDS = {
@@ -1281,16 +1281,18 @@ class QuestionPaperGenerator(tk.Frame):
     def __init__(self, master: tk.Misc) -> None:
         super().__init__(master, bg=COLORS["background"])
         self.columnconfigure(0, weight=1)
-        self.rowconfigure(6, weight=1)
+        self.rowconfigure(3, weight=1)
         self.pdf_paths: tuple[str, ...] = ()
         self.paper: str | None = None
         self._generating = False
         self._results: queue.Queue[tuple[str, str]] = queue.Queue()
         self._poll_job = None
         self.selected_topics: list[str] = []
+        self._wide_layout: bool | None = None
         self._configure_styles()
         self._build_form()
         self._build_preview()
+        self._reflow_form(self.winfo_width())
 
     def _configure_styles(self) -> None:
         style = ttk.Style(self)
@@ -1324,7 +1326,39 @@ class QuestionPaperGenerator(tk.Frame):
 
     def _on_resize(self, event) -> None:
         if event.widget is self:
-            self.description_label.configure(wraplength=max(min(event.width - 20, 900), 320))
+            self.description_label.configure(wraplength=max(min(event.width - 230, 900), 280))
+            self._reflow_form(event.width)
+
+    def _reflow_form(self, width: int) -> None:
+        if not hasattr(self, "preview_card"):
+            return
+        wide = width >= 1150
+        if wide == self._wide_layout:
+            return
+        self._wide_layout = wide
+        self.columnconfigure(
+            0, weight=1, uniform="paper_layout" if wide else ""
+        )
+        self.columnconfigure(
+            1, weight=1 if wide else 0, uniform="paper_layout" if wide else ""
+        )
+        self.rowconfigure(2, weight=1 if wide else 0)
+        self.rowconfigure(3, weight=0 if wide else 1)
+
+        if wide:
+            self.form_panel.grid_configure(
+                row=2, column=0, columnspan=1, sticky="nsew", padx=(0, 12)
+            )
+            self.preview_card.grid_configure(
+                row=2, column=1, columnspan=1, rowspan=1, sticky="nsew", padx=(12, 0)
+            )
+        else:
+            self.form_panel.grid_configure(
+                row=2, column=0, columnspan=2, sticky="ew", padx=0
+            )
+            self.preview_card.grid_configure(
+                row=3, column=0, columnspan=2, rowspan=1, sticky="nsew", padx=0
+            )
 
     def _section_label(self, parent: tk.Misc, text: str) -> tk.Label:
         return tk.Label(
@@ -1408,43 +1442,61 @@ class QuestionPaperGenerator(tk.Frame):
         return button
 
     def _build_form(self) -> None:
+        self.columnconfigure(0, weight=1)
+        self.columnconfigure(1, weight=1)
+        self.rowconfigure(2, weight=1)
+        hero = tk.Frame(self, bg="#17283E", padx=24, pady=20)
+        hero.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 18))
+        hero.columnconfigure(0, weight=1)
         tk.Label(
-            self,
-            text="Mid-Term Question Paper Generator",
-            bg=COLORS["background"],
-            fg=COLORS["text"],
-            font=("Segoe UI", 18, "bold"),
-            anchor="w",
-        ).grid(row=0, column=0, sticky="w", pady=(0, 2))
-        self.columnconfigure(1, weight=0)
-        tk.Label(
-            self,
-            text="40 MARKS",
-            bg=COLORS["tint"],
-            fg=COLORS["accent_hover"],
-            padx=10,
-            pady=5,
+            hero,
+            text="ASSESSMENT WORKSPACE",
+            bg="#17283E",
+            fg="#7DDED0",
             font=("Segoe UI", 8, "bold"),
-        ).grid(row=0, column=1, sticky="e", padx=(12, 0), pady=(0, 2))
-
+            anchor="w",
+        ).grid(row=0, column=0, sticky="w", pady=(0, 5))
+        tk.Label(
+            hero,
+            text="Question paper studio",
+            bg="#17283E",
+            fg="#FFFFFF",
+            font=("Segoe UI", 22, "bold"),
+            anchor="w",
+        ).grid(row=1, column=0, sticky="w")
         self.description_label = tk.Label(
-            self,
+            hero,
             text=(
-                "Choose a difficulty for any subject, then enter topics or upload a "
-                "text-based PDF. PDFs let the generator check topic coverage and use "
-                "lesson facts. Generate with local Ollama AI or keep using the built-in generator."
+                "Build a balanced 40-mark mid-term paper from your topics or lesson PDFs."
             ),
-            bg=COLORS["background"],
-            fg=COLORS["secondary"],
+            bg="#17283E",
+            fg="#C4D0DE",
             font=("Segoe UI", 9),
             anchor="w",
-            wraplength=900,
             justify="left",
         )
-        self.description_label.grid(
-            row=1, column=0, columnspan=2, sticky="ew", pady=(0, 14)
-        )
+        self.description_label.grid(row=2, column=0, sticky="ew", pady=(5, 0))
+        mark_badge = tk.Frame(hero, bg="#243A53", padx=17, pady=10)
+        mark_badge.grid(row=0, column=1, rowspan=3, sticky="e", padx=(18, 0))
+        tk.Label(
+            mark_badge,
+            text="40",
+            bg="#243A53",
+            fg="#7DDED0",
+            font=("Segoe UI", 22, "bold"),
+        ).pack()
+        tk.Label(
+            mark_badge,
+            text="MARKS",
+            bg="#243A53",
+            fg="#E4EDF5",
+            font=("Segoe UI", 8, "bold"),
+        ).pack()
+
         self.bind("<Configure>", self._on_resize)
+        self.form_panel = tk.Frame(self, bg=COLORS["background"])
+        self.form_panel.grid(row=1, column=0, sticky="nsew")
+        self.form_panel.columnconfigure(0, weight=1)
 
         self.variables = {
             "course": tk.StringVar(value=DCME_COURSE),
@@ -1461,14 +1513,14 @@ class QuestionPaperGenerator(tk.Frame):
             "ollama_model": tk.StringVar(value=os.getenv("OLLAMA_MODEL") or "llama3.2"),
         }
 
-        # ---------------- Card 1: Paper Details ----------------
-        details_card = self._card_frame(self)
-        details_card.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(0, 10))
+        self.details_card = self._card_frame(self.form_panel)
+        details_card = self.details_card
+        details_card.grid(row=0, column=0, sticky="ew", pady=(0, 12))
         details_card.columnconfigure(1, weight=1)
         details_card.columnconfigure(3, weight=1)
 
-        self._section_label(details_card, "Paper Details").grid(
-            row=0, column=0, columnspan=4, sticky="w", pady=(0, 8)
+        self._section_label(details_card, "01  PAPER DETAILS").grid(
+            row=0, column=0, columnspan=4, sticky="w", pady=(0, 10)
         )
 
         tk.Label(
@@ -1555,18 +1607,18 @@ class QuestionPaperGenerator(tk.Frame):
             style="CMS.TCombobox",
         ).grid(row=3, column=1, sticky="ew", padx=(0, 14), pady=4)
 
-        # ---------------- Card 2: Source ----------------
-        source_card = self._card_frame(self)
-        source_card.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(0, 10))
+        self.source_card = self._card_frame(self.form_panel)
+        source_card = self.source_card
+        source_card.grid(row=1, column=0, sticky="ew", pady=(0, 12))
         source_card.columnconfigure(0, weight=1)
 
-        self._section_label(source_card, "Source").grid(
-            row=0, column=0, sticky="w", pady=(0, 8)
+        self._section_label(source_card, "02  SOURCE MATERIAL").grid(
+            row=0, column=0, sticky="w", pady=(0, 10)
         )
 
         tk.Label(
             source_card,
-            text="Topics",
+            text="Choose topics from the subject list",
             bg=COLORS["surface"],
             fg=COLORS["secondary"],
             font=("Segoe UI", 9, "bold"),
@@ -1587,13 +1639,13 @@ class QuestionPaperGenerator(tk.Frame):
         self.topics_combo.bind("<<ComboboxSelected>>", self._on_topic_selected)
         self._button(
             topic_row,
-            text="+ Add topic",
+            text="Add topic  +",
             command=self._add_selected_topic,
         ).grid(row=0, column=1, sticky="w")
 
         tk.Label(
             source_card,
-            text="Selected topics (comma separated)",
+            text="Selected topics  ·  separate with commas",
             bg=COLORS["surface"],
             fg=COLORS["secondary"],
             font=("Segoe UI", 9, "bold"),
@@ -1601,7 +1653,7 @@ class QuestionPaperGenerator(tk.Frame):
         ).grid(row=3, column=0, sticky="w", pady=(0, 3))
         self.topics_input = tk.Text(
             source_card,
-            height=2,
+            height=3,
             wrap="word",
             bg="#FFFFFF",
             fg=COLORS["text"],
@@ -1620,7 +1672,7 @@ class QuestionPaperGenerator(tk.Frame):
         source_row.columnconfigure(1, weight=1)
         self._button(
             source_row,
-            text="Choose lesson PDFs",
+            text="Attach lesson PDFs",
             command=self.choose_pdfs,
         ).grid(row=0, column=0, sticky="w")
         self.pdf_status = tk.Label(
@@ -1635,19 +1687,19 @@ class QuestionPaperGenerator(tk.Frame):
         )
         self.pdf_status.grid(row=0, column=1, sticky="w", padx=(10, 0))
 
-        # ---------------- Card 3: Options ----------------
-        options_card = self._card_frame(self)
-        options_card.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(0, 14))
-        options_card.columnconfigure(3, weight=1)
+        self.options_card = self._card_frame(self.form_panel)
+        options_card = self.options_card
+        options_card.grid(row=2, column=0, sticky="ew", pady=(0, 12))
+        options_card.columnconfigure(2, weight=1)
 
-        self._section_label(options_card, "Options").grid(
-            row=0, column=0, columnspan=4, sticky="w", pady=(0, 8)
+        self._section_label(options_card, "03  GENERATION OPTIONS").grid(
+            row=0, column=0, columnspan=3, sticky="w", pady=(0, 10)
         )
 
         self.include_programming = tk.BooleanVar(value=False)
         self.programming_chk = tk.Checkbutton(
             options_card,
-            text="Include programming choices (computing subjects)",
+            text="Include programming questions",
             variable=self.include_programming,
             command=self._toggle_programming_options,
             bg=COLORS["surface"],
@@ -1658,7 +1710,7 @@ class QuestionPaperGenerator(tk.Frame):
             font=("Segoe UI", 9),
             anchor="w",
         )
-        self.programming_chk.grid(row=1, column=0, columnspan=2, sticky="w", pady=(0, 6))
+        self.programming_chk.grid(row=1, column=0, columnspan=2, sticky="w", pady=(0, 8))
 
         tk.Label(
             options_card,
@@ -1667,18 +1719,18 @@ class QuestionPaperGenerator(tk.Frame):
             fg=COLORS["secondary"],
             font=("Segoe UI", 9, "bold"),
             anchor="w",
-        ).grid(row=1, column=2, sticky="w", padx=(0, 8), pady=(0, 6))
+        ).grid(row=1, column=2, sticky="w", padx=(0, 8), pady=(0, 8))
         self.programming_language_entry = self._entry(
             options_card, self.variables["programming_language"], state="disabled"
         )
         self.programming_language_entry.grid(
-            row=1, column=3, sticky="ew", pady=(0, 6), ipady=4
+            row=1, column=3, sticky="ew", pady=(0, 8), ipady=4
         )
 
         self.use_ollama = tk.BooleanVar(value=False)
         self.ollama_chk = tk.Checkbutton(
             options_card,
-            text="Generate with local Ollama AI",
+            text="Use local Ollama AI",
             variable=self.use_ollama,
             command=self._toggle_ollama_options,
             bg=COLORS["surface"],
@@ -1689,7 +1741,7 @@ class QuestionPaperGenerator(tk.Frame):
             font=("Segoe UI", 9),
             anchor="w",
         )
-        self.ollama_chk.grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 6))
+        self.ollama_chk.grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 8))
 
         tk.Label(
             options_card,
@@ -1698,17 +1750,17 @@ class QuestionPaperGenerator(tk.Frame):
             fg=COLORS["secondary"],
             font=("Segoe UI", 9, "bold"),
             anchor="w",
-        ).grid(row=2, column=2, sticky="w", padx=(0, 8), pady=(0, 6))
+        ).grid(row=2, column=2, sticky="w", padx=(0, 8), pady=(0, 8))
         self.ollama_url_entry = self._entry(
             options_card, self.variables["ollama_url"], state="disabled"
         )
         self.ollama_url_entry.grid(
-            row=2, column=3, sticky="ew", pady=(0, 6), ipady=4
+            row=2, column=3, sticky="ew", pady=(0, 8), ipady=4
         )
 
         tk.Label(
             options_card,
-            text="Ollama model",
+            text="Model",
             bg=COLORS["surface"],
             fg=COLORS["secondary"],
             font=("Segoe UI", 9, "bold"),
@@ -1718,36 +1770,36 @@ class QuestionPaperGenerator(tk.Frame):
             options_card, self.variables["ollama_model"], state="disabled"
         )
         self.ollama_model_entry.grid(
-            row=3, column=1, sticky="ew", pady=(0, 0), ipady=4
+            row=3, column=1, sticky="ew", padx=(0, 12), pady=(0, 0), ipady=4
         )
 
-        # ---------------- Actions ----------------
-        actions = tk.Frame(self, bg=COLORS["background"])
-        actions.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(0, 10))
+        self.actions = tk.Frame(self.form_panel, bg=COLORS["background"], pady=3)
+        actions = self.actions
+        actions.grid(row=3, column=0, sticky="ew", pady=(0, 8))
         self.generate_button = self._button(
             actions,
-            text="Generate Mid Paper",
+            text="Generate paper  →",
             command=self.generate,
             primary=True,
             padx=20,
-            pady=8,
+            pady=10,
         )
         self.generate_button.pack(side="left")
         self.export_button = self._button(
             actions,
-            text="Export as Text",
+            text="Export .txt",
             command=self.export,
             padx=16,
-            pady=8,
+            pady=10,
             state="disabled",
         )
         self.export_button.pack(side="left", padx=(8, 0))
         tk.Label(
             actions,
-            text="40 marks | Select Easy, Medium, or Hard; coding choices are optional",
+            text="40 marks  ·  90 minutes",
             bg=COLORS["background"],
             fg=COLORS["muted"],
-            font=("Segoe UI", 8),
+            font=("Segoe UI", 9, "bold"),
         ).pack(side="right", pady=8)
 
     def _toggle_programming_options(self) -> None:
@@ -1787,55 +1839,101 @@ class QuestionPaperGenerator(tk.Frame):
 
 
     def _build_preview(self) -> None:
-        preview_card = self._card_frame(self)
-        preview_card.grid(row=6, column=0, columnspan=2, sticky="nsew", pady=(0, 10))
+        self.preview_card = self._card_frame(self)
+        preview_card = self.preview_card
+        preview_card.grid(row=2, column=1, sticky="nsew", pady=(0, 10))
         preview_card.columnconfigure(0, weight=1)
-        preview_card.rowconfigure(1, weight=1)
-
+        preview_card.rowconfigure(2, weight=1)
+        preview_header = tk.Frame(preview_card, bg=COLORS["surface"])
+        preview_header.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        preview_header.columnconfigure(0, weight=1)
         tk.Label(
-            preview_card,
+            preview_header,
             text="PAPER PREVIEW",
             bg=COLORS["surface"],
             fg=COLORS["accent_hover"],
-            font=("Segoe UI", 9, "bold"),
-        ).grid(row=0, column=0, sticky="w", pady=(0, 6))
-        self.preview = scrolledtext.ScrolledText(
+            font=("Segoe UI", 8, "bold"),
+            anchor="w",
+        ).grid(row=0, column=0, sticky="w")
+        tk.Label(
+            preview_header,
+            text="A print-ready view of your generated exam",
+            bg=COLORS["surface"],
+            fg=COLORS["secondary"],
+            font=("Segoe UI", 9),
+            anchor="w",
+        ).grid(row=1, column=0, sticky="w", pady=(3, 0))
+        self.preview_status = tk.Label(
+            preview_header,
+            text="WAITING",
+            bg=COLORS["tint"],
+            fg=COLORS["accent_hover"],
+            font=("Segoe UI", 8, "bold"),
+            padx=10,
+            pady=5,
+        )
+        self.preview_status.grid(row=0, column=1, rowspan=2, sticky="e", padx=(8, 0))
+
+        tk.Frame(preview_card, bg=COLORS["border"], height=1).grid(
+            row=1, column=0, sticky="ew", pady=(0, 12)
+        )
+        paper_surface = tk.Frame(
             preview_card,
-            height=15,
+            bg="#F0F3F8",
+            padx=12,
+            pady=12,
+        )
+        paper_surface.grid(row=2, column=0, sticky="nsew")
+        paper_surface.columnconfigure(0, weight=1)
+        paper_surface.rowconfigure(0, weight=1)
+        self.preview = tk.Text(
+            paper_surface,
+            width=1,
+            height=20,
             wrap="word",
             bg="#FFFFFF",
             fg=COLORS["text"],
             relief="flat",
             bd=0,
             highlightthickness=1,
-            highlightbackground=COLORS["border"],
+            highlightbackground="#E1E7EF",
             highlightcolor=COLORS["accent"],
             insertbackground=COLORS["accent"],
-            padx=12,
-            pady=10,
-            font=("Times New Roman", 10),
+            padx=22,
+            pady=22,
+            spacing1=1,
+            spacing3=3,
+            font=("Georgia", 10),
             state="disabled",
         )
-        self.preview.grid(row=1, column=0, sticky="nsew")
+        self.preview.grid(row=0, column=0, sticky="nsew")
+        self.preview_scrollbar = ttk.Scrollbar(
+            paper_surface,
+            orient="vertical",
+            command=self.preview.yview,
+            style="CMS.Vertical.TScrollbar",
+        )
+        self.preview.configure(yscrollcommand=self.preview_scrollbar.set)
+        self.preview_scrollbar.grid(row=0, column=1, sticky="ns")
         self.preview.tag_configure(
             "title",
             justify="center",
-            font=("Times New Roman", 14, "bold"),
+            font=("Georgia", 15, "bold"),
             foreground=COLORS["text"],
-            spacing1=6,
-            spacing3=6,
+            spacing1=10,
+            spacing3=8,
         )
         self.preview.tag_configure(
             "section",
-            font=("Times New Roman", 11, "bold"),
+            font=("Segoe UI", 10, "bold"),
             foreground=COLORS["accent_hover"],
-            spacing1=8,
-            spacing3=4,
+            spacing1=12,
+            spacing3=5,
         )
         self.preview.tag_configure(
             "subheading",
-            font=("Times New Roman", 10, "bold"),
-            spacing1=4,
+            font=("Georgia", 10, "bold"),
+            spacing1=6,
         )
         self.preview.tag_configure(
             "divider",
@@ -1843,8 +1941,9 @@ class QuestionPaperGenerator(tk.Frame):
             foreground=COLORS["muted"],
         )
         self._set_preview(
-            "Enter topics or select one or more lesson PDFs, then click "
-            "'Generate Mid Paper' to preview the exam."
+            "Your question paper will appear here.\n\n"
+            "Choose a subject, add lesson topics or PDFs, then generate your "
+            "paper to review the formatted exam."
         )
 
     def choose_pdfs(self) -> None:
@@ -1900,7 +1999,7 @@ class QuestionPaperGenerator(tk.Frame):
         self._generating = generating
         self.generate_button.configure(
             state="disabled" if generating else "normal",
-            text="Generating..." if generating else "Generate Mid Paper",
+            text="Generating..." if generating else "Generate paper  →",
         )
 
     def _poll_result(self) -> None:
@@ -1939,6 +2038,24 @@ class QuestionPaperGenerator(tk.Frame):
         super().destroy()
 
     def _set_preview(self, paper: str) -> None:
+        if "MID-TERM EXAMINATION" in paper:
+            self.preview_status.configure(
+                text="READY",
+                bg="#DDF4E6",
+                fg="#166534",
+            )
+        elif paper.startswith("Generating"):
+            self.preview_status.configure(
+                text="GENERATING",
+                bg="#FFF2D8",
+                fg="#92400E",
+            )
+        else:
+            self.preview_status.configure(
+                text="WAITING",
+                bg=COLORS["tint"],
+                fg=COLORS["accent_hover"],
+            )
         self.preview.configure(state="normal")
         self.preview.delete("1.0", "end")
         for line in paper.splitlines():

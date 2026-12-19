@@ -92,7 +92,7 @@ class TestCMSApp(unittest.TestCase):
         self.assertIsNone(self.app._module_canvas)
 
     def test_mousewheel_scrolls_dashboard_and_module_canvases(self) -> None:
-        event = SimpleNamespace(widget=self.app, delta=-120, num=None)
+        event = SimpleNamespace(widget=self.app, delta=-4, num=None)
         with (
             patch.object(self.app.dashboard_canvas, "yview", return_value=(0.2, 0.8)),
             patch.object(self.app.dashboard_canvas, "yview_scroll") as dashboard_scroll,
@@ -107,6 +107,31 @@ class TestCMSApp(unittest.TestCase):
         ):
             self.assertEqual(self.app._on_mousewheel(event), "break")
             module_scroll.assert_called_once_with(1, "units")
+
+    def test_question_paper_text_controls_route_trackpad_scroll(self) -> None:
+        self.app.open_module("question_paper")
+        self.app.update_idletasks()
+        generator = self.app.question_paper_generator
+        self.assertTrue(generator.topics_input.bind("<MouseWheel>"))
+        self.assertTrue(generator.preview.bind("<MouseWheel>"))
+
+        event = SimpleNamespace(widget=generator.preview, delta=-1, num=None)
+        with (
+            patch.object(generator.preview, "yview", return_value=(0.2, 0.8)),
+            patch.object(generator.preview, "yview_scroll") as preview_scroll,
+        ):
+            self.assertEqual(self.app._on_mousewheel(event), "break")
+            preview_scroll.assert_called_once_with(1, "units")
+
+    def test_zero_delta_wheel_events_still_scroll(self) -> None:
+        self.app._last_wheel_units = -1
+        event = SimpleNamespace(widget=self.app, delta=0, num=None)
+        with (
+            patch.object(self.app.dashboard_canvas, "yview", return_value=(0.2, 0.8)),
+            patch.object(self.app.dashboard_canvas, "yview_scroll") as dashboard_scroll,
+        ):
+            self.assertEqual(self.app._on_mousewheel(event), "break")
+            dashboard_scroll.assert_called_once_with(-1, "units")
 
     def test_grid_reflows_on_narrow_width(self) -> None:
         self.app._reflow_cards(700)

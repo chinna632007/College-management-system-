@@ -18,23 +18,23 @@ from cms_timetable.service import TimetableService, WorkspaceDataset
 
 DESIGN_THEMES: dict[str, dict[str, Any]] = {
     "Classic Indigo": {
-        "canvas_bg": "#FFFFFF",
-        "hdr_bg": "#F8FAFC",
-        "hdr_border": "#C7D2FE",
+        "canvas_bg": "#F3F6FB",
+        "hdr_bg": "#FFFFFF",
+        "hdr_border": "#D6DFEE",
         "accent": "#4F46E5",
-        "bar_bg": "#EEF2FF",
+        "bar_bg": "#E9EEFC",
         "bar_fg": "#3730A3",
-        "row_bg": "#F8FAFC",
-        "row_border": "#E2E8F0",
+        "row_bg": "#FFFFFF",
+        "row_border": "#E1E8F2",
         "cards": (
-            ("#EEF2FF", "#C7D2FE", "#3730A3"),
-            ("#ECFEFF", "#A5F3FC", "#155E75"),
-            ("#ECFDF5", "#A7F3D0", "#065F46"),
-            ("#FFF7ED", "#FED7AA", "#9A3412"),
-            ("#F5F3FF", "#DDD6FE", "#5B21B6"),
-            ("#F0F9FF", "#BAE6FD", "#075985"),
-            ("#FDF2F8", "#FBCFE8", "#9D174D"),
-            ("#F1F5F9", "#CBD5E1", "#334155"),
+            ("#E7ECFF", "#C6D0FF", "#3730A3"),
+            ("#DDF5F3", "#A9E3DD", "#115E59"),
+            ("#E4F5EB", "#B6E3C5", "#166534"),
+            ("#FFF0E2", "#F3D0AB", "#9A3412"),
+            ("#F0EAFE", "#D7C8F6", "#5B21B6"),
+            ("#E3F2FC", "#B8DDF3", "#075985"),
+            ("#FBEAF3", "#F0C3DA", "#9D174D"),
+            ("#E9EEF4", "#CFD8E4", "#334155"),
         ),
     },
     "Emerald Academic": {
@@ -120,10 +120,10 @@ class TimetableWorkspace(tk.Frame):
     """4-page Timetable Studio: Subjects, Staff, Class & Timings, Generate & Design."""
 
     PAGES = (
-        ("subjects", "1. Subjects"),
-        ("staff", "2. Staff / Teachers"),
-        ("timings", "3. Class & Timings"),
-        ("designer", "4. Generate & Design"),
+        ("subjects", "Subjects"),
+        ("staff", "Staff & Teachers"),
+        ("timings", "Class & Timings"),
+        ("designer", "Generate & Design"),
     )
 
     def __init__(
@@ -156,6 +156,7 @@ class TimetableWorkspace(tk.Frame):
         self._editing_subject_id: int | None = None
         self._editing_faculty_id: int | None = None
         self._editing_slot_id: int | None = None
+        self._compact_sidebar: bool | None = None
 
         self.columnconfigure(1, weight=1)
         self.rowconfigure(1, weight=1)
@@ -166,6 +167,7 @@ class TimetableWorkspace(tk.Frame):
         self._build_pages()
 
         self.show_page("subjects")
+        self.bind("<Configure>", self._on_workspace_resize)
         self._init_job = self.after(20, self.refresh_data)
 
     def _configure_ttk_theme(self) -> None:
@@ -179,35 +181,154 @@ class TimetableWorkspace(tk.Frame):
         fg = self.colors["text"]
         primary = self.colors["primary"]
         border = self.colors["border"]
-
-        style.configure("Treeview", background="#FFFFFF", fieldbackground="#FFFFFF", foreground=fg, rowheight=26, borderwidth=0, font=("Segoe UI", 9))
-        style.configure("Treeview.Heading", background=chip, foreground=fg, font=("Segoe UI", 9, "bold"), relief="flat")
-        style.map("Treeview", background=[("selected", "#E0E7FF")], foreground=[("selected", "#1E293B")])
-        style.configure("TEntry", fieldbackground="#FFFFFF", foreground=fg, bordercolor=border)
-        style.configure("TSpinbox", fieldbackground="#FFFFFF", foreground=fg, bordercolor=border)
-        style.configure("TCombobox", fieldbackground="#FFFFFF", background="#FFFFFF", foreground=fg, bordercolor=border)
+        white = "#FFFFFF"
+        style.configure(
+            "Treeview",
+            background=white,
+            fieldbackground=white,
+            foreground=fg,
+            rowheight=32,
+            borderwidth=0,
+            font=("Segoe UI", 9),
+        )
+        style.configure(
+            "Treeview.Heading",
+            background=chip,
+            foreground=fg,
+            font=("Segoe UI", 9, "bold"),
+            relief="flat",
+            padding=(10, 9),
+        )
+        style.map(
+            "Treeview",
+            background=[("selected", "#E4EAFE")],
+            foreground=[("selected", "#1E293B")],
+        )
+        style.configure(
+            "TEntry",
+            fieldbackground=white,
+            foreground=fg,
+            bordercolor=border,
+            padding=(9, 7),
+            font=("Segoe UI", 9),
+        )
+        style.configure(
+            "TSpinbox",
+            fieldbackground=white,
+            foreground=fg,
+            bordercolor=border,
+            padding=(7, 6),
+            font=("Segoe UI", 9),
+        )
+        style.configure(
+            "TCombobox",
+            fieldbackground=white,
+            background=white,
+            foreground=fg,
+            bordercolor=border,
+            padding=(8, 6),
+            arrowsize=13,
+            font=("Segoe UI", 9),
+        )
         style.map(
             "TCombobox",
-            fieldbackground=[("readonly", "#FFFFFF"), ("disabled", "#F8FAFC")],
-            background=[("readonly", "#F1F5F9"), ("active", "#E2E8F0")],
-            selectbackground=[("readonly", "#FFFFFF")],
+            fieldbackground=[("readonly", white), ("disabled", chip)],
+            background=[("readonly", white), ("active", chip)],
+            selectbackground=[("readonly", white)],
             selectforeground=[("readonly", fg)],
         )
-        style.configure("TButton", background=chip, foreground=fg, font=("Segoe UI", 9, "bold"), bordercolor=border, padding=(10, 4))
-        style.map("TButton", background=[("active", "#E2E8F0")])
-        style.configure("TCheckbutton", background=surf, foreground=fg, font=("Segoe UI", 9))
-        style.configure("Accent.TButton", background=primary, foreground="#FFFFFF", font=("Segoe UI", 9, "bold"), padding=(14, 6))
-        style.map("Accent.TButton", background=[("active", "#4338CA")])
+        style.configure(
+            "TButton",
+            background=chip,
+            foreground=fg,
+            font=("Segoe UI", 9, "bold"),
+            bordercolor=border,
+            padding=(12, 7),
+        )
+        style.map(
+            "TButton",
+            background=[("active", "#DFE7F1"), ("disabled", chip)],
+            foreground=[("disabled", self.colors["muted"])],
+        )
+        style.configure(
+            "TCheckbutton",
+            background=surf,
+            foreground=fg,
+            font=("Segoe UI", 9),
+            padding=(3, 4),
+        )
+        style.configure(
+            "Accent.TButton",
+            background=primary,
+            foreground="#FFFFFF",
+            font=("Segoe UI", 9, "bold"),
+            padding=(15, 8),
+            borderwidth=0,
+        )
+        style.map(
+            "Accent.TButton",
+            background=[("active", "#4338CA"), ("disabled", "#A5B4FC")],
+            foreground=[("disabled", "#FFFFFF")],
+        )
+        style.configure(
+            "Danger.TButton",
+            background="#FDEBEC",
+            foreground="#A83242",
+            font=("Segoe UI", 9, "bold"),
+            padding=(12, 7),
+        )
+        style.map("Danger.TButton", background=[("active", "#F8D8DC")])
+        style.configure(
+            "Sidebar.TButton",
+            background=self.colors["bar"],
+            foreground=self.colors["bar_muted"],
+            font=("Segoe UI", 9, "bold"),
+            padding=(10, 8),
+            anchor="w",
+        )
+        style.map(
+            "Sidebar.TButton",
+            background=[("active", "#2B3A52")],
+            foreground=[("active", white)],
+        )
+        style.configure(
+            "CMS.Vertical.TScrollbar",
+            background=chip,
+            troughcolor=self.colors["background"],
+            bordercolor=self.colors["background"],
+            arrowcolor=self.colors["muted"],
+            arrowsize=13,
+        )
+        style.configure(
+            "CMS.Horizontal.TScrollbar",
+            background=chip,
+            troughcolor=self.colors["background"],
+            bordercolor=self.colors["background"],
+            arrowcolor=self.colors["muted"],
+            arrowsize=13,
+        )
 
     def _build_status_banner(self) -> None:
-        self.banner_frame = tk.Frame(self, bg="#E8ECFA", highlightbackground="#C7D2FE", highlightthickness=1, padx=14, pady=7)
-        self.banner_frame.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 10))
-        self.banner_frame.columnconfigure(0, weight=1)
-        self.banner_label = tk.Label(
-            self.banner_frame, text="Loading...", bg="#E8ECFA", fg="#3730A3",
-            font=("Segoe UI", 9, "bold"), anchor="w", justify="left", wraplength=980,
+        self.banner_frame = tk.Frame(
+            self,
+            bg="#E8ECFA",
+            highlightbackground="#C7D2FE",
+            highlightthickness=1,
+            padx=14,
+            pady=9,
         )
-        self.banner_label.grid(row=0, column=0, sticky="ew")
+        self.banner_frame.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+        self.banner_label = tk.Label(
+            self.banner_frame,
+            text="Loading...",
+            bg="#E8ECFA",
+            fg="#3730A3",
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+            justify="left",
+            wraplength=1100,
+        )
+        self.banner_label.pack(anchor="w", fill="x")
 
     def _set_banner(self, state: str, message: str) -> None:
         styles = {
@@ -221,26 +342,117 @@ class TimetableWorkspace(tk.Frame):
         self.banner_label.configure(bg=bg, fg=fg, text=message)
 
     def _build_sidebar(self) -> None:
-        sidebar = tk.Frame(self, bg="#FFFFFF", highlightbackground=self.colors["border"], highlightthickness=1, width=210, padx=10, pady=12)
-        sidebar.grid(row=1, column=0, sticky="ns", padx=(0, 12))
+        sidebar_bg = self.colors["bar"]
+        sidebar = tk.Frame(
+            self,
+            bg=sidebar_bg,
+            width=218,
+            padx=12,
+            pady=18,
+        )
+        self.sidebar = sidebar
+        sidebar.grid(row=1, column=0, sticky="nsew", padx=(0, 16))
         sidebar.grid_propagate(False)
         sidebar.columnconfigure(0, weight=1)
+        sidebar.rowconfigure(7, weight=1)
 
-        tk.Label(sidebar, text="PAGES", bg="#FFFFFF", fg=self.colors["muted"], font=("Segoe UI", 8, "bold"), anchor="w").grid(row=0, column=0, sticky="w", padx=6, pady=(0, 8))
+        tk.Label(
+            sidebar,
+            text="TIMETABLE STUDIO",
+            bg=sidebar_bg,
+            fg=self.colors["bar_text"],
+            font=("Segoe UI", 10, "bold"),
+            anchor="w",
+        ).grid(row=0, column=0, sticky="w", padx=9)
+        tk.Label(
+            sidebar,
+            text="Plan your academic week",
+            bg=sidebar_bg,
+            fg=self.colors["bar_muted"],
+            font=("Segoe UI", 8),
+            anchor="w",
+        ).grid(row=1, column=0, sticky="w", padx=9, pady=(3, 20))
+        tk.Label(
+            sidebar,
+            text="WORKSPACE",
+            bg=sidebar_bg,
+            fg="#91A2BA",
+            font=("Segoe UI", 8, "bold"),
+            anchor="w",
+        ).grid(row=2, column=0, sticky="w", padx=9, pady=(0, 8))
 
         self._nav_buttons: dict[str, tk.Button] = {}
         for idx, (key, label) in enumerate(self.PAGES, start=1):
             btn = tk.Button(
-                sidebar, text=label, command=lambda k=key: self.show_page(k),
-                bg="#FFFFFF", fg=self.colors["text"], activebackground="#EEF2FF", activeforeground="#3730A3",
-                bd=0, relief="flat", anchor="w", padx=12, pady=9, font=("Segoe UI", 9, "bold"), cursor="hand2",
+                sidebar,
+                text=f"{idx:02d}   {label}",
+                command=lambda k=key: self.show_page(k),
+                bg=sidebar_bg,
+                fg=self.colors["bar_muted"],
+                activebackground="#2B3A52",
+                activeforeground="#FFFFFF",
+                bd=0,
+                relief="flat",
+                anchor="w",
+                padx=10,
+                pady=10,
+                font=("Segoe UI", 9, "bold"),
+                cursor="hand2",
             )
-            btn.grid(row=idx, column=0, sticky="ew", pady=2)
+            btn.grid(row=idx + 2, column=0, sticky="ew", pady=3)
             self._nav_buttons[key] = btn
+            btn.bind(
+                "<Enter>",
+                lambda _event, page_key=key: self._set_nav_hover(page_key, True),
+            )
+            btn.bind(
+                "<Leave>",
+                lambda _event, page_key=key: self._set_nav_hover(page_key, False),
+            )
 
-        tk.Frame(sidebar, bg=self.colors["divider"], height=1).grid(row=6, column=0, sticky="ew", pady=14)
-        ttk.Button(sidebar, text="Load Sample Data", command=self._on_load_sample).grid(row=7, column=0, sticky="ew", pady=3)
-        ttk.Button(sidebar, text="Clear All Data", command=self._on_clear_all).grid(row=8, column=0, sticky="ew", pady=3)
+        tk.Frame(sidebar, bg="#35445B", height=1).grid(
+            row=7, column=0, sticky="ew", pady=(12, 10)
+        )
+        ttk.Button(
+            sidebar,
+            text="Load Sample Data",
+            style="Sidebar.TButton",
+            command=self._on_load_sample,
+        ).grid(row=8, column=0, sticky="ew", pady=3)
+        ttk.Button(
+            sidebar,
+            text="Clear All Data",
+            style="Danger.TButton",
+            command=self._on_clear_all,
+        ).grid(row=9, column=0, sticky="ew", pady=3)
+
+    def _set_nav_hover(self, key: str, hovered: bool) -> None:
+        if key == self.active_page:
+            return
+        self._nav_buttons[key].configure(
+            bg="#2B3A52" if hovered else self.colors["bar"],
+            fg=self.colors["bar_text"] if hovered else self.colors["bar_muted"],
+        )
+
+    def _on_workspace_resize(self, event) -> None:
+        if event.widget is not self:
+            return
+        self.banner_label.configure(wraplength=max(event.width - 44, 220))
+        compact = event.width < 900
+        if compact == self._compact_sidebar:
+            return
+        self._compact_sidebar = compact
+        sidebar_width = 164 if compact else 218
+        self.sidebar.configure(width=sidebar_width)
+        compact_labels = {
+            "subjects": "Subjects",
+            "staff": "Teachers",
+            "timings": "Timings",
+            "designer": "Design",
+        }
+        for index, (key, label) in enumerate(self.PAGES, start=1):
+            shown_label = compact_labels[key] if compact else label
+            self._nav_buttons[key].configure(text=f"{index:02d}   {shown_label}")
 
     def _build_pages(self) -> None:
         self.page_host = tk.Frame(self, bg=self.colors["background"])
@@ -250,7 +462,14 @@ class TimetableWorkspace(tk.Frame):
 
         self.pages: dict[str, tk.Frame] = {}
         for key, _ in self.PAGES:
-            frame = tk.Frame(self.page_host, bg=self.colors["surface"], highlightbackground=self.colors["border"], highlightthickness=1, padx=18, pady=16)
+            frame = tk.Frame(
+                self.page_host,
+                bg="#FFFFFF",
+                highlightbackground=self.colors["border"],
+                highlightthickness=1,
+                padx=24,
+                pady=22,
+            )
             frame.grid(row=0, column=0, sticky="nsew")
             self.pages[key] = frame
 
@@ -262,33 +481,98 @@ class TimetableWorkspace(tk.Frame):
     def show_page(self, key: str) -> None:
         self.active_page = key
         for k, btn in self._nav_buttons.items():
-            btn.configure(bg="#EEF2FF" if k == key else "#FFFFFF", fg="#3730A3" if k == key else self.colors["text"])
+            selected = k == key
+            btn.configure(
+                bg=self.colors["primary"] if selected else self.colors["bar"],
+                fg="#FFFFFF" if selected else self.colors["bar_muted"],
+                activebackground=self.colors["primary"] if selected else "#2B3A52",
+                activeforeground="#FFFFFF",
+            )
         self.pages[key].tkraise()
         if key == "designer":
             self._render_grid()
 
     def _page_header(self, parent: tk.Misc, title: str, subtitle: str) -> None:
-        hdr = tk.Frame(parent, bg=self.colors["surface"])
-        hdr.grid(row=0, column=0, sticky="ew", pady=(0, 12))
-        tk.Label(hdr, text=title, bg=self.colors["surface"], fg=self.colors["text"], font=("Segoe UI", 15, "bold")).pack(anchor="w")
-        tk.Label(hdr, text=subtitle, bg=self.colors["surface"], fg=self.colors["text_secondary"], font=("Segoe UI", 9)).pack(anchor="w")
+        hdr = tk.Frame(parent, bg="#FFFFFF")
+        hdr.grid(row=0, column=0, sticky="ew", pady=(0, 18))
+        hdr.columnconfigure(0, weight=1)
+        page_key = next(
+            (key for key, frame in self.pages.items() if parent is frame),
+            self.active_page,
+        )
+        step = next(
+            (index for index, (key, _) in enumerate(self.PAGES, start=1) if key == page_key),
+            1,
+        )
+        tk.Label(
+            hdr,
+            text=title,
+            bg="#FFFFFF",
+            fg=self.colors["text"],
+            font=("Segoe UI", 17, "bold"),
+            anchor="w",
+        ).grid(row=0, column=0, sticky="w")
+        tk.Label(
+            hdr,
+            text=subtitle,
+            bg="#FFFFFF",
+            fg=self.colors["text_secondary"],
+            font=("Segoe UI", 9),
+            anchor="w",
+        ).grid(row=1, column=0, sticky="w", pady=(4, 0))
+        tk.Label(
+            hdr,
+            text=f"STEP {step} OF 4",
+            bg="#E8ECFA",
+            fg=self.colors["primary"],
+            font=("Segoe UI", 8, "bold"),
+            padx=11,
+            pady=6,
+        ).grid(row=0, column=1, rowspan=2, sticky="e", padx=(12, 0))
 
     def _label_frame(self, parent: tk.Misc, title: str) -> tk.LabelFrame:
-        return tk.LabelFrame(parent, text=title, bg=self.colors["surface"], fg=self.colors["primary"], font=("Segoe UI", 9, "bold"), padx=12, pady=10)
+        return tk.LabelFrame(
+            parent,
+            text=title,
+            bg="#FFFFFF",
+            fg=self.colors["primary"],
+            font=("Segoe UI", 9, "bold"),
+            padx=14,
+            pady=12,
+            bd=1,
+            relief="solid",
+            highlightthickness=0,
+        )
 
     def _lbl(self, parent: tk.Misc, text: str) -> tk.Label:
-        return tk.Label(parent, text=text, bg=self.colors["surface"], fg=self.colors["text_secondary"], font=("Segoe UI", 9))
+        return tk.Label(
+            parent,
+            text=text,
+            bg="#FFFFFF",
+            fg=self.colors["text_secondary"],
+            font=("Segoe UI", 9, "bold"),
+        )
 
     def _make_tree(self, parent: tk.Misc, row: int, columns: tuple[str, ...], widths: tuple[int, ...]) -> ttk.Treeview:
-        wrap = tk.Frame(parent, bg="#FFFFFF", highlightbackground=self.colors["border"], highlightthickness=1)
+        wrap = tk.Frame(
+            parent,
+            bg="#FFFFFF",
+            highlightbackground=self.colors["border"],
+            highlightthickness=1,
+        )
         wrap.grid(row=row, column=0, sticky="nsew")
         wrap.columnconfigure(0, weight=1)
         wrap.rowconfigure(0, weight=1)
         tree = ttk.Treeview(wrap, columns=columns, show="headings", height=11)
         for c_name, w in zip(columns, widths):
             tree.heading(c_name, text=c_name)
-            tree.column(c_name, width=w, anchor="w")
-        vsb = ttk.Scrollbar(wrap, orient="vertical", command=tree.yview)
+            tree.column(c_name, width=w, anchor="center" if w <= 80 else "w")
+        vsb = ttk.Scrollbar(
+            wrap,
+            orient="vertical",
+            command=tree.yview,
+            style="CMS.Vertical.TScrollbar",
+        )
         tree.configure(yscrollcommand=vsb.set)
         tree.grid(row=0, column=0, sticky="nsew")
         vsb.grid(row=0, column=1, sticky="ns")
@@ -301,10 +585,11 @@ class TimetableWorkspace(tk.Frame):
         p = self.pages["subjects"]
         p.columnconfigure(0, weight=1)
         p.rowconfigure(2, weight=1)
-        self._page_header(p, "Step 1: Subjects (Theory & Labs)", "Enter theory and lab subjects separately with weekly periods and lab block hours.")
+        self._page_header(p, "Subjects", "Add theory and lab courses, then set the weekly teaching load.")
 
         s_form = self._label_frame(p, "Add / Edit Subject")
         s_form.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        s_form.columnconfigure(1, weight=1)
         self.subj_select_var = tk.StringVar(value="")
         self.subj_name_var = tk.StringVar()
         self.subj_periods_var = tk.StringVar(value="3")
@@ -313,11 +598,11 @@ class TimetableWorkspace(tk.Frame):
 
         self._lbl(s_form, "Select Subject (to Edit):").grid(row=0, column=0, sticky="w", padx=4, pady=(0, 6))
         self.subj_select_combo = ttk.Combobox(s_form, textvariable=self.subj_select_var, state="readonly", width=24)
-        self.subj_select_combo.grid(row=0, column=1, columnspan=2, sticky="w", padx=4, pady=(0, 6))
+        self.subj_select_combo.grid(row=0, column=1, columnspan=2, sticky="ew", padx=4, pady=(0, 6))
         self.subj_select_combo.bind("<<ComboboxSelected>>", lambda _e: self._on_subject_dropdown_selected())
 
         self._lbl(s_form, "Subject Name*").grid(row=1, column=0, sticky="w", padx=4)
-        ttk.Entry(s_form, textvariable=self.subj_name_var, width=26).grid(row=1, column=1, padx=4)
+        ttk.Entry(s_form, textvariable=self.subj_name_var, width=26).grid(row=1, column=1, sticky="ew", padx=4)
         self._lbl(s_form, "Periods / Week*").grid(row=1, column=2, sticky="w", padx=4)
         ttk.Spinbox(s_form, from_=1, to=20, textvariable=self.subj_periods_var, width=6).grid(row=1, column=3, padx=4)
         ttk.Checkbutton(s_form, text="Is Lab Class", variable=self.subj_is_lab_var).grid(row=1, column=4, padx=8)
@@ -347,20 +632,22 @@ class TimetableWorkspace(tk.Frame):
         p = self.pages["staff"]
         p.columnconfigure(0, weight=1)
         p.rowconfigure(2, weight=1)
-        self._page_header(p, "Step 2: Staff / Teachers", "Select an existing staff member from the dropdown to edit, or add a new teacher.")
+        self._page_header(p, "Staff & Teachers", "Connect each teacher to the subjects they teach.")
 
         f_form = self._label_frame(p, "Add / Edit Teacher Details")
         f_form.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        f_form.columnconfigure(1, weight=1)
+        f_form.columnconfigure(3, weight=1)
         self.staff_select_var = tk.StringVar(value="")
         self.fac_name_var = tk.StringVar()
 
         self._lbl(f_form, "Select Staff (to Edit):").grid(row=0, column=0, sticky="w", padx=4)
         self.staff_select_combo = ttk.Combobox(f_form, textvariable=self.staff_select_var, state="readonly", width=26)
-        self.staff_select_combo.grid(row=0, column=1, sticky="w", padx=4)
+        self.staff_select_combo.grid(row=0, column=1, sticky="ew", padx=4)
         self.staff_select_combo.bind("<<ComboboxSelected>>", lambda _e: self._on_staff_dropdown_selected())
 
         self._lbl(f_form, "Teacher Name*").grid(row=0, column=2, sticky="w", padx=10)
-        ttk.Entry(f_form, textvariable=self.fac_name_var, width=26).grid(row=0, column=3, sticky="w", padx=4)
+        ttk.Entry(f_form, textvariable=self.fac_name_var, width=26).grid(row=0, column=3, sticky="ew", padx=4)
 
         self._lbl(f_form, "Subjects Taught (Ctrl+Click):").grid(row=1, column=0, sticky="nw", padx=4, pady=(10, 0))
         self.fac_subj_list = tk.Listbox(
@@ -387,10 +674,13 @@ class TimetableWorkspace(tk.Frame):
         p = self.pages["timings"]
         p.columnconfigure(0, weight=1)
         p.rowconfigure(2, weight=1)
-        self._page_header(p, "Step 3: Class & Timings", "Set your branch/semester title, working days, periods per day, and edit slots.")
+        self._page_header(p, "Class & Timings", "Set the class identity, working days, and daily period structure.")
 
         form = self._label_frame(p, "Class & Period Configuration")
         form.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        form.columnconfigure(1, weight=1)
+        form.columnconfigure(3, weight=1)
+        form.columnconfigure(5, weight=1)
 
         self.term_prog_var = tk.StringVar(value="DIPLOMA \u2022 CSE")
         self.term_sem_var = tk.StringVar(value="5TH SEMESTER")
@@ -400,11 +690,11 @@ class TimetableWorkspace(tk.Frame):
         self.break_after_var = tk.IntVar(value=4)
 
         self._lbl(form, "Branch / Program").grid(row=0, column=0, sticky="w", padx=4, pady=4)
-        ttk.Entry(form, textvariable=self.term_prog_var, width=22).grid(row=0, column=1, padx=4, pady=4)
+        ttk.Entry(form, textvariable=self.term_prog_var, width=22).grid(row=0, column=1, sticky="ew", padx=4, pady=4)
         self._lbl(form, "Semester").grid(row=0, column=2, sticky="w", padx=4, pady=4)
-        ttk.Entry(form, textvariable=self.term_sem_var, width=18).grid(row=0, column=3, padx=4, pady=4)
+        ttk.Entry(form, textvariable=self.term_sem_var, width=18).grid(row=0, column=3, sticky="ew", padx=4, pady=4)
         self._lbl(form, "Class Name").grid(row=0, column=4, sticky="w", padx=4, pady=4)
-        ttk.Entry(form, textvariable=self.class_name_var, width=18).grid(row=0, column=5, padx=4, pady=4)
+        ttk.Entry(form, textvariable=self.class_name_var, width=18).grid(row=0, column=5, sticky="ew", padx=4, pady=4)
 
         self._lbl(form, "Working Days").grid(row=1, column=0, sticky="w", padx=4, pady=4)
         ttk.Entry(form, textvariable=self.term_days_var, width=44).grid(row=1, column=1, columnspan=3, sticky="ew", padx=4, pady=4)
@@ -443,7 +733,7 @@ class TimetableWorkspace(tk.Frame):
         p = self.pages["designer"]
         p.columnconfigure(0, weight=1)
         p.rowconfigure(2, weight=1)
-        self._page_header(p, "Step 4: Generate & Design Timetable", "Generate or randomize a conflict-free timetable and customize its appearance.")
+        self._page_header(p, "Generate & Design", "Build a conflict-free schedule, preview it, and export a polished timetable.")
 
         bar = tk.Frame(p, bg=self.colors["surface"])
         bar.grid(row=1, column=0, sticky="ew", pady=(0, 10))
@@ -494,8 +784,18 @@ class TimetableWorkspace(tk.Frame):
         poster_wrap.rowconfigure(0, weight=1)
 
         self.poster_canvas = tk.Canvas(poster_wrap, bg="#FFFFFF", highlightthickness=0)
-        vsb = ttk.Scrollbar(poster_wrap, orient="vertical", command=self.poster_canvas.yview)
-        hsb = ttk.Scrollbar(poster_wrap, orient="horizontal", command=self.poster_canvas.xview)
+        vsb = ttk.Scrollbar(
+            poster_wrap,
+            orient="vertical",
+            command=self.poster_canvas.yview,
+            style="CMS.Vertical.TScrollbar",
+        )
+        hsb = ttk.Scrollbar(
+            poster_wrap,
+            orient="horizontal",
+            command=self.poster_canvas.xview,
+            style="CMS.Horizontal.TScrollbar",
+        )
         self.poster_canvas.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
         self.poster_canvas.grid(row=0, column=0, sticky="nsew")
         vsb.grid(row=0, column=1, sticky="ns")
