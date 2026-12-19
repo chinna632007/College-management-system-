@@ -512,9 +512,6 @@ class TimetableWorkspace(tk.Frame):
             self.page_views[key] = view
             self.page_canvases[key] = canvas
 
-        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            self.bind_all(sequence, self._on_page_mousewheel, add="+")
-
         self._build_subjects_page()
         self._build_staff_page()
         self._build_timings_page()
