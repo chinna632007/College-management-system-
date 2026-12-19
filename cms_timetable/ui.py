@@ -536,44 +536,44 @@ class TimetableWorkspace(tk.Frame):
 
     def _on_page_mousewheel(self, event) -> str | None:
         """Route wheel input to the visible workspace or timetable preview."""
-        if event.widget.winfo_class() in {"Treeview", "Listbox", "Text"}:
-            try:
-                number = getattr(event, "num", None)
-                if number == 4:
-                    units = -1
-                elif number == 5:
-                    units = 1
-                else:
-                    delta = getattr(event, "delta", 0) or 0
-                    units = -int(delta / 120)
-                    if not units and delta:
-                        units = -1 if delta > 0 else 1
-                if units:
-                    event.widget.yview_scroll(units, "units")
-                    return "break"
-            except (AttributeError, tk.TclError):
-                return None
-
-        if self.active_page == "designer" and hasattr(self, "poster_canvas"):
-            target = self.poster_canvas
-        else:
-            target = self.page_canvases.get(self.active_page)
-        if target is None:
-            return None
         number = getattr(event, "num", None)
+        delta = getattr(event, "delta", 0) or 0
         if number == 4:
             units = -1
         elif number == 5:
             units = 1
         else:
-            delta = getattr(event, "delta", 0) or 0
             units = -int(delta / 120) if delta else 0
             if delta and not units:
                 units = -1 if delta > 0 else 1
-        if units:
-            target.yview_scroll(units, "units")
-            return "break"
-        return None
+        if not units:
+            return None
+
+        if event.widget.winfo_class() in {"Treeview", "Listbox", "Text"}:
+            try:
+                first, last = event.widget.yview()
+                at_edge = (units < 0 and first <= 0) or (units > 0 and last >= 1)
+                if not at_edge:
+                    event.widget.yview_scroll(units, "units")
+                    return "break"
+            except (AttributeError, tk.TclError):
+                pass
+
+        if (
+            self.active_page == "designer"
+            and hasattr(self, "poster_canvas")
+            and event.widget is self.poster_canvas
+        ):
+            target = self.poster_canvas
+        else:
+            target = self.page_canvases.get(self.active_page)
+        if target is None:
+            return None
+        first, last = target.yview()
+        if (units < 0 and first <= 0) or (units > 0 and last >= 1):
+            return None
+        target.yview_scroll(units, "units")
+        return "break"
 
     def _page_header(self, parent: tk.Misc, title: str, subtitle: str) -> None:
         hdr = tk.Frame(parent, bg="#FFFFFF")
