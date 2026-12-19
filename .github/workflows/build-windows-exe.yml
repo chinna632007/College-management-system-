@@ -38,7 +38,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python -m pytest -q
       - name: Build executable
-        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name CMS --distpath dist --workpath build --specpath build main.py
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name CMS --distpath dist --workpath build --specpath build --add-data "..\\question_paper\\question_bank_seed.json;question_paper" --add-data "..\\question_paper\\dcme_subject_topics.json;question_paper" main.py
       - name: Upload CMS executable
         uses: actions/upload-artifact@v4
         with:

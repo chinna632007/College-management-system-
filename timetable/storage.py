@@ -20,8 +20,8 @@ import threading
 import types
 from typing import Any, Union, get_args, get_origin, get_type_hints
 
-from cms_timetable.models import SavedScheduleSummary, ScheduledSession
-from cms_timetable.service import WorkspaceDataset
+from timetable.models import SavedScheduleSummary, ScheduledSession
+from timetable.service import WorkspaceDataset
 
 
 logger = logging.getLogger(__name__)
@@ -138,7 +138,7 @@ class _BackgroundWriter:
 # SQLite store
 # ----------------------------------------------------------------------
 _CREATE_WORKSPACE_TABLE = """
-CREATE TABLE IF NOT EXISTS cms_timetable_workspace (
+CREATE TABLE IF NOT EXISTS timetable_workspace (
     id          INTEGER PRIMARY KEY CHECK (id = 1),
     data        TEXT NOT NULL,
     updated_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -146,7 +146,7 @@ CREATE TABLE IF NOT EXISTS cms_timetable_workspace (
 """
 
 _CREATE_SCHEDULES_TABLE = """
-CREATE TABLE IF NOT EXISTS cms_timetable_schedules (
+CREATE TABLE IF NOT EXISTS timetable_schedules (
     id            INTEGER PRIMARY KEY,
     term_id       INTEGER NOT NULL,
     name          TEXT NOT NULL,
@@ -161,13 +161,13 @@ CREATE TABLE IF NOT EXISTS cms_timetable_schedules (
 """
 
 _UPSERT_WORKSPACE = """
-INSERT INTO cms_timetable_workspace (id, data, updated_at)
+INSERT INTO timetable_workspace (id, data, updated_at)
 VALUES (1, ?, CURRENT_TIMESTAMP)
 ON CONFLICT (id) DO UPDATE SET data = excluded.data, updated_at = CURRENT_TIMESTAMP
 """
 
 _UPSERT_SCHEDULE = """
-INSERT INTO cms_timetable_schedules
+INSERT INTO timetable_schedules
     (id, term_id, name, status, soft_score, entry_count, sessions,
      created_at, updated_at, published_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -204,6 +204,27 @@ class SQLiteTimetableStore:
 
     def ensure_schema(self) -> None:
         with self._session() as conn:
+            for old_name, new_name in (
+                ("cms_timetable_workspace", "timetable_workspace"),
+                ("cms_timetable_schedules", "timetable_schedules"),
+            ):
+                old_exists = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                    (old_name,),
+                ).fetchone()
+                new_exists = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                    (new_name,),
+                ).fetchone()
+                if old_exists and new_exists:
+                    raise RuntimeError(
+                        f"Both legacy and renamed timetable tables exist: "
+                        f"{old_name}, {new_name}"
+                    )
+                if old_exists:
+                    conn.execute(
+                        f'ALTER TABLE "{old_name}" RENAME TO "{new_name}"'
+                    )
             conn.execute(_CREATE_WORKSPACE_TABLE)
             conn.execute(_CREATE_SCHEDULES_TABLE)
 
@@ -211,7 +232,7 @@ class SQLiteTimetableStore:
     def load_dataset(self) -> WorkspaceDataset | None:
         with self._session() as conn:
             row = conn.execute(
-                "SELECT data FROM cms_timetable_workspace WHERE id = 1"
+                "SELECT data FROM timetable_workspace WHERE id = 1"
             ).fetchone()
         if row is None:
             return None
@@ -224,7 +245,7 @@ class SQLiteTimetableStore:
             rows = conn.execute(
                 "SELECT id, term_id, name, status, soft_score, entry_count, "
                 "created_at, updated_at, published_at, sessions "
-                "FROM cms_timetable_schedules ORDER BY id"
+                "FROM timetable_schedules ORDER BY id"
             ).fetchall()
         schedules: dict[int, tuple[SavedScheduleSummary, tuple[ScheduledSession, ...]]] = {}
         for (

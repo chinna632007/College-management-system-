@@ -4,8 +4,8 @@ import json
 from datetime import time
 import unittest
 
-from cms_timetable.service import TimetableService
-from cms_timetable.storage import (
+from timetable.service import TimetableService
+from timetable.storage import (
     _BackgroundWriter,
     dataset_from_json,
     dataset_to_json,
@@ -112,7 +112,7 @@ class ServicePersistenceTests(unittest.TestCase):
 
     def test_unreadable_store_falls_back_to_memory_without_saving(self) -> None:
         store = BrokenStore()
-        with self.assertLogs("cms_timetable.service", level="ERROR"):
+        with self.assertLogs("timetable.service", level="ERROR"):
             service = TimetableService(store=store)
 
         service.upsert_subject("NEW", "New Subject", 3)
@@ -139,7 +139,7 @@ class BackgroundWriterTests(unittest.TestCase):
         def boom() -> None:
             raise RuntimeError("boom")
 
-        with self.assertLogs("cms_timetable.storage", level="ERROR"):
+        with self.assertLogs("timetable.storage", level="ERROR"):
             writer.submit("bad", boom)
             writer.flush(timeout=5)
         writer.submit("good", lambda: done.append("good"))

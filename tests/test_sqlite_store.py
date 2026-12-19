@@ -5,9 +5,9 @@ import sqlite3
 import tempfile
 import unittest
 
-from cms_timetable.models import SavedScheduleSummary
-from cms_timetable.service import TimetableService
-from cms_timetable.storage import SQLiteTimetableStore
+from timetable.models import SavedScheduleSummary
+from timetable.service import TimetableService
+from timetable.storage import SQLiteTimetableStore
 
 
 class SQLiteStoreTests(unittest.TestCase):
@@ -27,6 +27,58 @@ class SQLiteStoreTests(unittest.TestCase):
         store = self.make_store()
         self.assertIsNone(store.load_dataset())
         self.assertEqual(store.load_schedules(), {})
+
+    def test_legacy_table_names_are_migrated_without_losing_rows(self) -> None:
+        conn = sqlite3.connect(self.path)
+        try:
+            conn.executescript(
+                """
+                CREATE TABLE cms_timetable_workspace (
+                    id INTEGER PRIMARY KEY,
+                    data TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                INSERT INTO cms_timetable_workspace VALUES (1, '{}', '2026-01-01');
+                CREATE TABLE cms_timetable_schedules (
+                    id INTEGER PRIMARY KEY,
+                    term_id INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    soft_score REAL NOT NULL,
+                    entry_count INTEGER NOT NULL,
+                    sessions TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    published_at TEXT
+                );
+                INSERT INTO cms_timetable_schedules VALUES
+                    (7, 1, 'Legacy schedule', 'draft', 0, 0, '[]',
+                     '2026-01-01', '2026-01-01', NULL);
+                """
+            )
+        finally:
+            conn.close()
+
+        store = self.make_store()
+
+        conn = sqlite3.connect(self.path)
+        try:
+            workspace = conn.execute(
+                "SELECT data FROM timetable_workspace WHERE id = 1"
+            ).fetchone()[0]
+            schedule = conn.execute(
+                "SELECT name FROM timetable_schedules WHERE id = 7"
+            ).fetchone()[0]
+            legacy_tables = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' "
+                "AND name LIKE 'cms_timetable_%'"
+            ).fetchall()
+        finally:
+            conn.close()
+
+        self.assertEqual(workspace, "{}")
+        self.assertEqual(schedule, "Legacy schedule")
+        self.assertEqual(legacy_tables, [])
 
     def test_dataset_is_saved_and_restored(self) -> None:
         dataset = TimetableService().load_workspace()
@@ -48,7 +100,7 @@ class SQLiteStoreTests(unittest.TestCase):
         store.flush(timeout=5)
 
         with sqlite3.connect(self.path) as conn:
-            (count,) = conn.execute("SELECT COUNT(*) FROM cms_timetable_workspace").fetchone()
+            (count,) = conn.execute("SELECT COUNT(*) FROM timetable_workspace").fetchone()
         conn.close()
         self.assertEqual(count, 1)
 

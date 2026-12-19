@@ -7,7 +7,7 @@ from datetime import time
 import random
 import time as time_mod
 
-from cms_timetable.models import (
+from timetable.models import (
     AcademicTerm,
     Cohort,
     CohortSubjectRequirement,
@@ -21,7 +21,7 @@ from cms_timetable.models import (
     TimeSlot,
     ValidationIssue,
 )
-from cms_timetable.validator import (
+from timetable.validator import (
     effective_requirements,
     is_faculty_available,
     room_matches_subject,

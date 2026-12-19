@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import time
 
-from cms_timetable.models import (
+from timetable.models import (
     AcademicTerm,
     Cohort,
     CohortSubjectRequirement,

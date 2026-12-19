@@ -3,7 +3,7 @@
 from datetime import time
 import unittest
 
-from cms_timetable.models import (
+from timetable.models import (
     AcademicTerm,
     Cohort,
     Faculty,
@@ -15,8 +15,8 @@ from cms_timetable.models import (
     Subject,
     TimeSlot,
 )
-from cms_timetable.scheduler import generate_timetable
-from cms_timetable.validator import validate_inputs, validate_schedule
+from timetable.scheduler import generate_timetable
+from timetable.validator import validate_inputs, validate_schedule
 
 
 def _make_standard_slots(term_id: int = 1) -> tuple[TimeSlot, ...]:

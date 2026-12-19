@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 from collections import Counter
-import json
-import os
 from pathlib import Path
 import queue
 import re
-import socket
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
-from urllib import error as urllib_error
-from urllib import request as urllib_request
+
+from .bank import (
+    QuestionBankSelection,
+    list_master_subjects,
+    list_subject_topics,
+    parse_question_bank_topics,
+    select_question_bank_paper,
+)
 
 
 COLORS = {
@@ -50,78 +53,19 @@ QUESTION_KINDS = ("definition", "operation", "application", "cause_effect", "fac
 
 # ---------------------------------------------------------------------------
 # DCME C-23 Curriculum (V Semester) - Andhra Pradesh SBTET
-# Pre-populated course / class / subject / topic choices for dropdowns.
+# Course details for the syllabus-backed subject catalog.
 # ---------------------------------------------------------------------------
 DCME_COURSE = "Diploma in Computer Engineering (DCME)"
-DCME_CLASS = "5th Semester"
-
-DCME_SUBJECTS = {
-    "CM-501 Industrial Management and Entrepreneurship": (
-        "Principles of Management",
-        "Functions of Management",
-        "Entrepreneurship",
-        "Project Formulation",
-        "Sources of Finance",
-        "Business Plan Preparation",
-        "MSME and Government Schemes",
-        "Cost Estimation",
-        "Break-even Analysis",
-        "Quality Management",
-    ),
-    "CM-502 Big Data & Cloud Computing": (
-        "Introduction to Big Data",
-        "Hadoop Ecosystem",
-        "HDFS and MapReduce",
-        "NoSQL Databases",
-        "Cloud Computing Models",
-        "Virtualization",
-        "Cloud Deployment Models",
-        "AWS Services",
-        "Cloud Security",
-        "Big Data Analytics",
-    ),
-    "CM-503 Android Programming": (
-        "Android Architecture",
-        "Activity Lifecycle",
-        "Intents and Intent Filters",
-        "User Interface Design",
-        "Fragments",
-        "Data Storage (SQLite, SharedPreferences)",
-        "Services and Broadcast Receivers",
-        "Content Providers",
-        "Google Maps Integration",
-        "Publishing to Play Store",
-    ),
-    "CM-504 Internet Of Things": (
-        "IoT Architecture",
-        "Sensors and Actuators",
-        "Microcontrollers (Arduino, Raspberry Pi)",
-        "Communication Protocols (MQTT, CoAP, HTTP)",
-        "Cloud IoT Platforms",
-        "Smart Home Automation",
-        "Industrial IoT",
-        "IoT Security",
-        "Embedded C Programming",
-        "Edge Computing",
-    ),
-    "CM-505 Python programming": (
-        "Python Basics and Syntax",
-        "Control Flow and Loops",
-        "Functions and Modules",
-        "Object-Oriented Programming",
-        "File Handling",
-        "Exception Handling",
-        "Data Structures (Lists, Tuples, Dictionaries, Sets)",
-        "Regular Expressions",
-        "Working with Libraries (NumPy, Pandas)",
-        "Python for Web Development",
-    ),
-}
 
 DIFFICULTY_LEVELS = ("Easy", "Medium", "Hard")
 
-# Local models on modest laptops can take well over a minute to answer.
-OLLAMA_TIMEOUT_SECONDS = 180
+
+def _semester_label(semester: int) -> str:
+    if 10 <= semester % 100 <= 20:
+        suffix = "th"
+    else:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(semester % 10, "th")
+    return f"{semester}{suffix} Semester"
 
 
 def parse_topics(raw_topics: str) -> list[str]:
@@ -134,6 +78,28 @@ def parse_topics(raw_topics: str) -> list[str]:
         if topic and normalized not in seen:
             topics.append(topic)
             seen.add(normalized)
+    return topics
+
+
+def _parse_topics_with_selected(
+    raw_topics: str,
+    selected_titles: tuple[str, ...],
+) -> list[str]:
+    selected_by_name = {title.casefold(): title for title in selected_titles}
+    topics = []
+    seen = set()
+    for line in raw_topics.splitlines():
+        normalized_line = line.strip().casefold()
+        if normalized_line in selected_by_name:
+            candidates = (selected_by_name[normalized_line],)
+        else:
+            candidates = re.split(r"[,;]+", line)
+        for item in candidates:
+            topic = item.strip().strip("-* \t")
+            normalized = topic.casefold()
+            if topic and normalized not in seen:
+                topics.append(topic)
+                seen.add(normalized)
     return topics
 
 
@@ -205,281 +171,6 @@ def extract_topics(source_text: str, limit: int = 8) -> list[str]:
         if len(suggestions) == limit:
             break
     return suggestions
-
-
-def _ollama_question_schema(include_programming: bool) -> dict:
-    properties = {
-        "short_questions": {
-            "type": "array",
-            "items": {
-                "type": "string",
-                "description": (
-                    "A distinct written-answer question, never a request to code, "
-                    "write a program, or implement an algorithm."
-                ),
-            },
-            "minItems": 4,
-            "maxItems": 4,
-        },
-    }
-    required = ["short_questions"]
-    if not include_programming:
-        properties["long_questions"] = {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "a": {"type": "string"},
-                    "b": {"type": "string"},
-                },
-                "required": ["a", "b"],
-                "additionalProperties": False,
-            },
-            "minItems": 3,
-            "maxItems": 3,
-        }
-        required.append("long_questions")
-    return {
-        "type": "object",
-        "properties": properties,
-        "required": required,
-        "additionalProperties": False,
-    }
-
-
-def generate_with_ollama(
-    subject: str,
-    course: str,
-    duration: str,
-    topics: list[str],
-    source_text: str = "",
-    difficulty: str = "Medium",
-    include_programming: bool = False,
-    programming_language: str = "Python",
-    base_url: str = "",
-    model: str = "",
-    timeout: float = OLLAMA_TIMEOUT_SECONDS,
-) -> str:
-    """Generate questions locally, then format them into the fixed 40-mark paper."""
-    subject = subject.strip()
-    course = course.strip()
-    duration = duration.strip()
-    difficulty = difficulty.strip().title()
-    programming_language = programming_language.strip()
-    clean_topics = []
-    seen_topics = set()
-    for topic in topics:
-        clean_topic = topic.strip()
-        if clean_topic and clean_topic.casefold() not in seen_topics:
-            clean_topics.append(clean_topic)
-            seen_topics.add(clean_topic.casefold())
-
-    if not subject or not course or not duration:
-        raise ValueError("Please complete: Subject, Course / Class, and Duration.")
-    if difficulty not in DIFFICULTY_LEVELS:
-        raise ValueError(f"Choose a difficulty: {', '.join(DIFFICULTY_LEVELS)}.")
-    if not clean_topics:
-        raise ValueError("Enter topics or upload a PDF containing selectable lesson text.")
-    if include_programming and not programming_language:
-        raise ValueError("Enter a programming language or disable programming questions.")
-
-    evidence_by_topic = _topic_evidence(source_text, clean_topics) if source_text else {}
-    unmatched_topics = [
-        topic for topic, evidence in evidence_by_topic.items() if not evidence
-    ]
-    if unmatched_topics:
-        names = ", ".join(unmatched_topics)
-        raise ValueError(
-            f"These topics were not found in the lesson text: {names}. "
-            "Check the names or upload lesson pages that cover them."
-        )
-
-    host = (
-        base_url.strip()
-        or os.getenv("OLLAMA_URL")
-        or os.getenv("OLLAMA_HOST")
-        or "http://localhost:11434"
-    ).rstrip("/")
-    ollama_model = model.strip() or os.getenv("OLLAMA_MODEL") or "llama3.2"
-    source_excerpt = re.sub(r"\s+", " ", source_text).strip()[:12000]
-    source_instruction = (
-        "Base factual questions on this lesson text. Do not invent facts not supported "
-        "by it:\n\n" + source_excerpt
-        if source_excerpt
-        else "No lesson text is available. Use accurate, standard subject knowledge."
-    )
-    programming_instruction = (
-        "Do not create any Section B content; the application generates that section."
-        if include_programming
-        else "Do not include programming questions."
-    )
-    if include_programming:
-        programming_instruction += (
-            f" It will add {programming_language} coding choices there."
-        )
-    short_question_instruction = (
-        "Write the four short_questions in this order: (1) apply a topic to a new "
-        "scenario with a constraint; (2) diagnose a failure or counterexample; "
-        "(3) compare two approaches using clear criteria; (4) evaluate a claim or "
-        "design decision and justify a conclusion. Each must demand a different "
-        "reasoning task."
-        if difficulty == "Hard"
-        else "Make the four short_questions distinct: include a concept explanation, "
-        "an application example, a cause/effect or analysis question, and a comparison."
-    )
-    long_question_instruction = (
-        "The application constructs Section B itself."
-        if include_programming
-        else "For the three long-question pairs, use different topics or concepts and "
-        "task types; do not reuse the same wording or ask the same thing with synonyms."
-    )
-    prompt = (
-        "Generate only question content for a mid-term exam. The application adds all "
-        "numbering, marks, headings, and layout, so do not include question numbers, "
-        "headings, marks, or extra questions in the values.\n"
-        f"Subject: {subject}\n"
-        f"Course / Class: {course}\n"
-        f"Duration: {duration}\n"
-        f"Difficulty: {difficulty}\n"
-        f"Topics: {', '.join(clean_topics)}\n"
-        f"{programming_instruction}\n\n"
-        f"{source_instruction}\n\n"
-        "Return JSON only, matching the required response schema. Include exactly four "
-        "short_questions"
-        f"{'. Do not return any long_questions' if include_programming else ', and three long_questions, each with keys a and b'}."
-        " Each short question must be one clear, answerable "
-        "3-mark written-answer question. Q2-Q5 must never be programming, coding, "
-        "implementation, function-writing, or code questions. Do not ask students to "
-        "write code or implement anything in these short questions.\n"
-        f"{short_question_instruction}\n"
-        f"{long_question_instruction}\n"
-        "At Hard difficulty, require deeper reasoning with concrete constraints, "
-        "evidence, trade-offs, counterexamples, or justified design decisions. Do not "
-        "make all Hard questions generic 'analyze/evaluate' prompts. Every question "
-        "must explicitly name at least one provided topic and stay directly about that "
-        "topic. Distribute questions across the selected topics so each appears at "
-        "least once; do not substitute unrelated concepts or generic subject questions. "
-        "Keep every item accurate for the subject, chosen topics, and supplied lesson."
-    )
-    payload = json.dumps(
-        {
-            "model": ollama_model,
-            "prompt": prompt,
-            "stream": False,
-            "format": _ollama_question_schema(include_programming),
-            "options": {"temperature": 0.55},
-        }
-    ).encode("utf-8")
-    request = urllib_request.Request(
-        f"{host}/api/generate",
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib_request.urlopen(request, timeout=timeout) as response:
-            result = json.loads(response.read().decode("utf-8"))
-    except urllib_error.HTTPError as exc:
-        raise RuntimeError(
-            f"Ollama returned HTTP {exc.code}. Check the Ollama model name and server."
-        ) from exc
-    except (TimeoutError, socket.timeout):
-        raise RuntimeError(
-            f"Ollama at {host} did not respond before the timeout."
-        )
-    except urllib_error.URLError as exc:
-        raise RuntimeError(
-            f"Could not connect to Ollama at {host}. Start Ollama and ensure it is running."
-        ) from exc
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise RuntimeError("Ollama returned an invalid response.") from exc
-
-    if not isinstance(result, dict):
-        raise RuntimeError("Ollama returned an invalid response.")
-    raw_questions = result.get("response")
-    if not isinstance(raw_questions, str) or not raw_questions.strip():
-        raise RuntimeError("Ollama did not generate a question paper.")
-    try:
-        questions = json.loads(raw_questions)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("Ollama returned invalid structured question data.") from exc
-
-    if not isinstance(questions, dict):
-        raise RuntimeError("Ollama returned invalid structured question data.")
-    short_questions = questions.get("short_questions")
-    long_questions = questions.get("long_questions")
-    long_questions_valid = include_programming or (
-        isinstance(long_questions, list)
-        and len(long_questions) == 3
-        and all(
-            isinstance(item, dict)
-            and all(
-                isinstance(item.get(key), str) and item[key].strip()
-                for key in ("a", "b")
-            )
-            for item in long_questions
-        )
-    )
-    if (
-        not isinstance(short_questions, list)
-        or len(short_questions) != 4
-        or not all(isinstance(item, str) and item.strip() for item in short_questions)
-        or not long_questions_valid
-    ):
-        raise RuntimeError(
-            "Ollama did not return exactly 4 short questions and the required Section B "
-            "questions. Try again or use the built-in generator."
-        )
-    if any(_looks_like_programming_question(item) for item in short_questions):
-        raise RuntimeError(
-            "Ollama put a programming prompt in Q2-Q5. Try again or disable Ollama."
-        )
-
-    if include_programming:
-        long_options = _build_long_options(
-            clean_topics,
-            evidence_by_topic,
-            difficulty,
-            True,
-            programming_language,
-        )
-    else:
-        long_options = [
-            (item["a"].strip(), item["b"].strip())
-            for item in long_questions
-        ]
-        if any(
-            _looks_like_programming_question(question)
-            for pair in long_options
-            for question in pair
-        ):
-            raise RuntimeError(
-                "Ollama returned a programming prompt although programming questions "
-                "are disabled. Try again or use the built-in generator."
-            )
-
-    all_questions = [item.strip() for item in short_questions]
-    if not include_programming:
-        all_questions.extend(
-            question for pair in long_options for question in pair
-        )
-    normalized_questions = [
-        re.sub(r"\W+", " ", question.casefold()).strip()
-        for question in all_questions
-    ]
-    if len(set(normalized_questions)) != len(normalized_questions):
-        raise RuntimeError(
-            "Ollama repeated a question. Try generating again or use the built-in generator."
-        )
-    return _format_midterm_paper(
-        subject,
-        course,
-        duration,
-        difficulty,
-        _fill_in_questions(source_text, clean_topics),
-        [item.strip() for item in short_questions],
-        long_options,
-    )
 
 
 def _topic_pattern(topic: str) -> re.Pattern[str]:
@@ -1241,19 +932,149 @@ def build_midterm_paper(
     )
 
 
+def _format_question_bank_paper(
+    subject: str,
+    course: str,
+    duration: str,
+    difficulty: str,
+    selection: QuestionBankSelection,
+) -> str:
+    details = {
+        "Subject": subject.strip(),
+        "Course / Class": course.strip(),
+        "Duration": duration.strip(),
+    }
+    missing = [label for label, value in details.items() if not value]
+    if missing:
+        raise ValueError(f"Please complete: {', '.join(missing)}.")
+
+    lines = [
+        "=" * 76,
+        "MID-TERM EXAMINATION",
+        "",
+        f"Subject: {details['Subject']}",
+        f"Course / Class: {details['Course / Class']}",
+        f"Duration: {details['Duration']}    Maximum Marks: 40",
+        f"Difficulty Level: {difficulty.strip().title()}",
+        f"Topics: {', '.join(selection.topics)}",
+        "",
+        "Student Name: ______________________________    Roll No: ______________",
+        "=" * 76,
+        "",
+        "INSTRUCTIONS",
+        "1. Answer all questions in Section A.",
+        "2. In Section B, answer either (a) or (b) for each question.",
+        "3. Marks are shown against each question.",
+        "",
+        "SECTION A (16 MARKS)",
+        "1. Objective questions (4 x 1 = 4 marks):",
+    ]
+    for index, question in enumerate(selection.objectives, start=1):
+        lines.append(f"   1({chr(96 + index)}) {question.question} [1 mark]")
+        if question.options:
+            lines.extend(
+                f"      {chr(65 + option_index)}) {option}"
+                for option_index, option in enumerate(question.options)
+            )
+    lines.extend(
+        [
+            "",
+            "2. Answer all questions (4 x 3 = 12 marks):",
+        ]
+    )
+    lines.extend(
+        f"   {number}. {question.question} [3 marks]"
+        for number, question in enumerate(selection.short_questions, start=2)
+    )
+    lines.extend(
+        [
+            "",
+            "SECTION B (24 MARKS)",
+            "Answer either (a) or (b) for each question (3 x 8 = 24 marks):",
+        ]
+    )
+    for number, (option_a, option_b) in enumerate(
+        zip(selection.long_questions[::2], selection.long_questions[1::2]),
+        start=6,
+    ):
+        lines.extend(
+            [
+                f"   {number}. (a) {option_a.question} [8 marks]",
+                "      OR",
+                f"   (b) {option_b.question} [8 marks]",
+            ]
+        )
+    lines.extend(["", "=" * 76, "END OF QUESTION PAPER", "=" * 76, ""])
+    return "\n".join(lines)
+
+
 def produce_paper(
     values: dict[str, str],
     raw_topics: str,
     pdf_paths: tuple[str, ...],
     include_programming: bool,
-    use_ollama: bool,
+    bank_topic_codes: tuple[str, ...] = (),
+    selected_topic_titles: tuple[str, ...] = (),
+    selected_topic_ids: tuple[int, ...] = (),
 ) -> str:
     """Do all the slow work (PDF reading and paper generation) without touching Tk.
 
     Everything is passed in as plain values so this is safe to run in a worker thread.
     """
+    bank_topics = parse_question_bank_topics(raw_topics)
+    subject_code = values.get("subject_code", "").strip().upper()
+    if subject_code == "CM-404":
+        if selected_topic_ids:
+            selection = select_question_bank_paper(
+                (),
+                values["difficulty"],
+                subject_code=subject_code,
+                subject_topic_ids=selected_topic_ids,
+            )
+            return _format_question_bank_paper(
+                values["subject"],
+                values["course"],
+                values["duration"],
+                values["difficulty"],
+                selection,
+            )
+        selected_codes = bank_topic_codes or bank_topics or ()
+        if selected_codes:
+            selection = select_question_bank_paper(
+                selected_codes,
+                values["difficulty"],
+                subject_code=subject_code,
+            )
+            return _format_question_bank_paper(
+                values["subject"],
+                values["course"],
+                values["duration"],
+                values["difficulty"],
+                selection,
+            )
+    elif not subject_code and bank_topics is not None:
+        selection = select_question_bank_paper(
+            bank_topics,
+            values["difficulty"],
+        )
+        return _format_question_bank_paper(
+            values["subject"],
+            values["course"],
+            values["duration"],
+            values["difficulty"],
+            selection,
+        )
+
     source_text = extract_pdf_text(pdf_paths)
-    topics = parse_topics(raw_topics)
+    entered_topic_lines = {
+        line.strip().casefold() for line in raw_topics.splitlines() if line.strip()
+    }
+    active_titles = tuple(
+        title
+        for title in selected_topic_titles
+        if title.casefold() in entered_topic_lines
+    )
+    topics = _parse_topics_with_selected(raw_topics, active_titles)
     if not topics and source_text:
         topics = extract_topics(source_text)
     common_args = (
@@ -1266,12 +1087,6 @@ def produce_paper(
         include_programming,
         values["programming_language"],
     )
-    if use_ollama:
-        return generate_with_ollama(
-            *common_args,
-            values["ollama_url"],
-            values["ollama_model"],
-        )
     return build_midterm_paper(*common_args)
 
 
@@ -1288,6 +1103,12 @@ class QuestionPaperGenerator(tk.Frame):
         self._results: queue.Queue[tuple[str, str]] = queue.Queue()
         self._poll_job = None
         self.selected_topics: list[str] = []
+        self.selected_topic_pairs: list[tuple[int, str]] = []
+        self._topic_options = []
+        self.subjects_by_label = {
+            f"{subject.code} {subject.name}": subject
+            for subject in list_master_subjects()
+        }
         self._wide_layout: bool | None = None
         self._configure_styles()
         self._build_form()
@@ -1500,17 +1321,11 @@ class QuestionPaperGenerator(tk.Frame):
 
         self.variables = {
             "course": tk.StringVar(value=DCME_COURSE),
-            "class": tk.StringVar(value=DCME_CLASS),
+            "class": tk.StringVar(value=""),
             "subject": tk.StringVar(value=""),
             "duration": tk.StringVar(value="90 minutes"),
             "difficulty": tk.StringVar(value="Medium"),
             "programming_language": tk.StringVar(value="Python"),
-            "ollama_url": tk.StringVar(
-                value=os.getenv("OLLAMA_URL")
-                or os.getenv("OLLAMA_HOST")
-                or "http://localhost:11434"
-            ),
-            "ollama_model": tk.StringVar(value=os.getenv("OLLAMA_MODEL") or "llama3.2"),
         }
 
         self.details_card = self._card_frame(self.form_panel)
@@ -1552,7 +1367,12 @@ class QuestionPaperGenerator(tk.Frame):
         class_combo = ttk.Combobox(
             details_card,
             textvariable=self.variables["class"],
-            values=(DCME_CLASS,),
+            values=tuple(
+                _semester_label(semester)
+                for semester in sorted(
+                    {subject.semester for subject in self.subjects_by_label.values()}
+                )
+            ),
             state="readonly",
             width=12,
             style="CMS.TCombobox",
@@ -1570,7 +1390,7 @@ class QuestionPaperGenerator(tk.Frame):
         self.subject_combo = ttk.Combobox(
             details_card,
             textvariable=self.variables["subject"],
-            values=tuple(DCME_SUBJECTS.keys()),
+            values=tuple(self.subjects_by_label),
             state="readonly",
             width=26,
             style="CMS.TCombobox",
@@ -1645,7 +1465,7 @@ class QuestionPaperGenerator(tk.Frame):
 
         tk.Label(
             source_card,
-            text="Selected topics  ·  separate with commas",
+            text="Selected topics  ·  one per line",
             bg=COLORS["surface"],
             fg=COLORS["secondary"],
             font=("Segoe UI", 9, "bold"),
@@ -1727,52 +1547,6 @@ class QuestionPaperGenerator(tk.Frame):
             row=1, column=3, sticky="ew", pady=(0, 8), ipady=4
         )
 
-        self.use_ollama = tk.BooleanVar(value=False)
-        self.ollama_chk = tk.Checkbutton(
-            options_card,
-            text="Use local Ollama AI",
-            variable=self.use_ollama,
-            command=self._toggle_ollama_options,
-            bg=COLORS["surface"],
-            fg=COLORS["text"],
-            activebackground=COLORS["surface"],
-            activeforeground=COLORS["text"],
-            selectcolor=COLORS["background"],
-            font=("Segoe UI", 9),
-            anchor="w",
-        )
-        self.ollama_chk.grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 8))
-
-        tk.Label(
-            options_card,
-            text="Ollama URL",
-            bg=COLORS["surface"],
-            fg=COLORS["secondary"],
-            font=("Segoe UI", 9, "bold"),
-            anchor="w",
-        ).grid(row=2, column=2, sticky="w", padx=(0, 8), pady=(0, 8))
-        self.ollama_url_entry = self._entry(
-            options_card, self.variables["ollama_url"], state="disabled"
-        )
-        self.ollama_url_entry.grid(
-            row=2, column=3, sticky="ew", pady=(0, 8), ipady=4
-        )
-
-        tk.Label(
-            options_card,
-            text="Model",
-            bg=COLORS["surface"],
-            fg=COLORS["secondary"],
-            font=("Segoe UI", 9, "bold"),
-            anchor="w",
-        ).grid(row=3, column=0, sticky="w", pady=(0, 0))
-        self.ollama_model_entry = self._entry(
-            options_card, self.variables["ollama_model"], state="disabled"
-        )
-        self.ollama_model_entry.grid(
-            row=3, column=1, sticky="ew", padx=(0, 12), pady=(0, 0), ipady=4
-        )
-
         self.actions = tk.Frame(self.form_panel, bg=COLORS["background"], pady=3)
         actions = self.actions
         actions.grid(row=3, column=0, sticky="ew", pady=(0, 8))
@@ -1807,35 +1581,42 @@ class QuestionPaperGenerator(tk.Frame):
             state="normal" if self.include_programming.get() else "disabled"
         )
 
-    def _toggle_ollama_options(self) -> None:
-        state = "normal" if self.use_ollama.get() else "disabled"
-        self.ollama_url_entry.configure(state=state)
-        self.ollama_model_entry.configure(state=state)
-
     def _on_subject_selected(self, _event=None) -> None:
-        subject = self.variables["subject"].get()
-        topics = DCME_SUBJECTS.get(subject, ())
-        self.topics_combo.configure(values=topics)
+        subject = self.subjects_by_label.get(self.variables["subject"].get())
+        self.selected_topics.clear()
+        self.selected_topic_pairs.clear()
+        self._refresh_topics_text()
+        if subject is None:
+            self._topic_options = []
+            self.topics_combo.configure(values=())
+            self.topics_combo.set("")
+            return
+        self.variables["class"].set(_semester_label(subject.semester))
+        self._topic_options = list_subject_topics(subject.code)
+        self.topics_combo.configure(
+            values=tuple(topic.title for topic in self._topic_options)
+        )
         self.topics_combo.set("")
 
     def _on_topic_selected(self, _event=None) -> None:
         pass  # topic is added via the + Add button
 
     def _add_selected_topic(self) -> None:
-        if not hasattr(self, "selected_topics"):
-            self.selected_topics: list[str] = []
-        topic = self.topics_combo.get().strip()
-        if not topic:
+        selected_index = self.topics_combo.current()
+        if not 0 <= selected_index < len(self._topic_options):
             return
-        if topic in self.selected_topics:
+        topic = self._topic_options[selected_index]
+        title = topic.title
+        if any(existing_id == topic.id for existing_id, _ in self.selected_topic_pairs):
             return
-        self.selected_topics.append(topic)
+        self.selected_topics.append(title)
+        self.selected_topic_pairs.append((topic.id, title))
         self._refresh_topics_text()
         self.topics_combo.set("")
 
     def _refresh_topics_text(self) -> None:
         self.topics_input.delete("1.0", "end")
-        self.topics_input.insert("1.0", ", ".join(getattr(self, "selected_topics", [])))
+        self.topics_input.insert("1.0", "\n".join(self.selected_topics))
 
 
     def _build_preview(self) -> None:
@@ -1964,26 +1745,37 @@ class QuestionPaperGenerator(tk.Frame):
 
         # Read every widget value here on the UI thread; the worker only gets plain data.
         values = {key: variable.get() for key, variable in self.variables.items()}
+        subject = self.subjects_by_label.get(values["subject"])
+        values["subject_code"] = subject.code if subject else ""
         raw_topics = self.topics_input.get("1.0", "end-1c")
+        entered_topic_lines = {
+            line.strip().casefold() for line in raw_topics.splitlines() if line.strip()
+        }
+        selected_pairs = tuple(
+            (topic_id, title)
+            for topic_id, title in self.selected_topic_pairs
+            if title.casefold() in entered_topic_lines
+        )
+        selected_topic_ids = tuple(topic_id for topic_id, _ in selected_pairs)
+        selected_topic_titles = tuple(title for _, title in selected_pairs)
         pdf_paths = self.pdf_paths
         include_programming = self.include_programming.get()
-        use_ollama = self.use_ollama.get()
 
         self._set_generating(True)
-        if use_ollama:
-            self._set_preview(
-                "Generating with Ollama... this can take a minute or two on a "
-                "modest laptop. You can keep using the window."
-            )
-        else:
-            self._set_preview("Generating paper...")
+        self._set_preview("Generating paper...")
 
         results = self._results
 
         def worker() -> None:
             try:
                 paper = produce_paper(
-                    values, raw_topics, pdf_paths, include_programming, use_ollama
+                    values,
+                    raw_topics,
+                    pdf_paths,
+                    include_programming,
+                    (),
+                    selected_topic_titles,
+                    selected_topic_ids,
                 )
             except (OSError, RuntimeError, ValueError) as exc:
                 results.put(("error", str(exc)))

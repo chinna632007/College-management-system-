@@ -3,37 +3,57 @@
 from __future__ import annotations
 
 import logging
+import html
+import re
 import sys
 import threading
 from datetime import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal, QSize
+from PySide6.QtCore import (
+    QObject,
+    QRunnable,
+    QThreadPool,
+    QTimer,
+    Qt,
+    Signal,
+    QSize,
+    QMarginsF,
+)
 from PySide6.QtGui import (
     QAction,
     QFont,
     QColor,
     QIcon,
+    QPageLayout,
+    QPageSize,
+    QPdfWriter,
     QPainter,
     QPainterPath,
     QPen,
     QPixmap,
+    QTextDocument,
 )
 from PySide6.QtWidgets import (
     QApplication, QAbstractSpinBox, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame,
     QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
     QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QStackedWidget,
+    QTextBrowser,
     QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
     QHeaderView, QSizePolicy, QAbstractItemView, QProgressBar, QStyle,
     QStyleOptionComboBox, QStyleOptionSpinBox,
     QGraphicsDropShadowEffect,
 )
 
-from cms_timetable.models import ScheduledSession
-from cms_timetable.service import TimetableService
-from cms_timetable.storage import SQLiteTimetableStore
+from timetable.models import ScheduledSession
+from timetable.service import TimetableService
+from timetable.storage import SQLiteTimetableStore
 from db import check_connection, get_connection, get_db_path, load_env
-from question_paper import produce_paper
+from question_paper import (
+    list_master_subjects,
+    list_subject_chapters,
+    produce_paper,
+)
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +73,7 @@ MODULES = [
     ("dashboard", "Overview", "home"),
     ("timetable", "Timetable", "calendar"),
     ("question_paper", "Exam papers", "document"),
-    ("co_entry", "CO's entry", "target"),
+    ("co_entry", "CO Marks Entry", "target"),
     ("admission", "Admissions", "user-plus"),
     ("semester_marks", "Semester marks", "chart"),
     ("attendance", "Attendance", "calendar-check"),
@@ -295,6 +315,140 @@ class SymbolComboBox(QComboBox):
         painter.end()
 
 
+def _semester_label(semester: int) -> str:
+    suffix = "th" if 10 <= semester % 100 <= 20 else {
+        1: "st",
+        2: "nd",
+        3: "rd",
+    }.get(semester % 10, "th")
+    return f"{semester}{suffix} Semester"
+
+
+def _question_paper_html(paper: str, print_layout: bool = False) -> str:
+    if not paper.strip():
+        return """
+            <html><body class="empty-state">
+                <div class="empty">Your generated question paper will appear here.</div>
+            </body></html>
+        """
+
+    content = []
+    for line in paper.splitlines():
+        text = line.strip()
+        if not text:
+            continue
+        escaped = html.escape(text)
+        if set(text) == {"="}:
+            content.append('<hr class="rule">')
+        elif text == "MID-TERM EXAMINATION":
+            content.append(f'<h1 class="paper-title">{escaped}</h1>')
+        elif text == "END OF QUESTION PAPER":
+            content.append(f'<div class="paper-end">{escaped}</div>')
+        elif text.startswith("SECTION ") and " MARKS)" in text:
+            content.append(f'<h2 class="section-title">{escaped}</h2>')
+        elif text == "INSTRUCTIONS":
+            content.append(f'<h2 class="instructions-title">{escaped}</h2>')
+        elif text.startswith("Subject: "):
+            content.append(
+                f'<div class="meta"><span>Subject</span>'
+                f'{html.escape(text.partition(": ")[2])}</div>'
+            )
+        elif text.startswith("Course / Class: "):
+            content.append(
+                f'<div class="meta"><span>Course / Class</span>'
+                f'{html.escape(text.partition(": ")[2])}</div>'
+            )
+        elif text.startswith("Duration: "):
+            duration, _, marks = text.partition("Maximum Marks: ")
+            content.append(
+                '<div class="meta-row">'
+                f'<div class="meta"><span>Duration</span>'
+                f'{html.escape(duration.partition(": ")[2].strip())}</div>'
+                f'<div class="meta"><span>Maximum marks</span>'
+                f'{html.escape(marks.strip() or "40")}</div></div>'
+            )
+        elif text.startswith("Difficulty Level: "):
+            content.append(
+                f'<div class="meta"><span>Difficulty</span>'
+                f'{html.escape(text.partition(": ")[2])}</div>'
+            )
+        elif text.startswith("Topics: "):
+            content.append(
+                f'<div class="topics"><span>Topics</span>'
+                f'{html.escape(text.partition(": ")[2])}</div>'
+            )
+        elif text.startswith("Student Name:"):
+            content.append(f'<div class="student-fields">{escaped}</div>')
+        elif re.match(r"^\d+\([a-z]\)\s|^\d+\.\s", text):
+            content.append(f'<div class="question">{escaped}</div>')
+        elif text == "OR":
+            content.append('<div class="or-label">OR</div>')
+        elif re.match(r"^[A-D]\)\s", text):
+            content.append(f'<div class="option">{escaped}</div>')
+        elif text.startswith(tuple(f"{n}. " for n in range(1, 10))):
+            content.append(f'<div class="instruction">{escaped}</div>')
+        else:
+            content.append(f'<p class="paper-copy">{escaped}</p>')
+
+    styles = """
+        body { background:#EEF3F8; color:#1D2B42;
+            font:14px "Segoe UI",Arial,sans-serif; }
+        .paper { background:#FFFFFF; border:1px solid #DCE4EE;
+            padding:20px 24px; }
+        .paper-title { color:#142239; font-size:23px; text-align:center;
+            margin:12px 0 18px; padding-bottom:14px;
+            border-bottom:2px solid #0F9B8E; letter-spacing:1px; }
+        .meta-row { display:flex; gap:12px; }
+        .meta { background:#F4F7FA; border:1px solid #E1E8F0;
+            border-radius:7px; padding:9px 12px; margin:4px 0; }
+        .meta span,.topics span { color:#66768B; font-size:11px;
+            font-weight:bold; text-transform:uppercase; margin-right:9px; }
+        .topics { background:#EAF4F3; border-radius:7px; padding:10px 12px;
+            margin:10px 0; line-height:1.5; }
+        .student-fields { background:#FAFBFD; border:1px dashed #C9D5E2;
+            border-radius:7px; padding:12px; margin:12px 0 18px; }
+        .instructions-title { color:#3152D8; font-size:14px; margin:18px 0 6px; }
+        .instruction,.paper-copy { margin:5px 0; line-height:1.5; }
+        .section-title { color:#fff; background:#3152D8; border-radius:7px;
+            padding:10px 13px; font-size:15px; margin:20px 0 12px; }
+        .question { background:#F8FAFC; border:1px solid #E1E8F0;
+            border-left:3px solid #0F9B8E; border-radius:6px; padding:10px 12px;
+            margin:7px 0; line-height:1.5; }
+        .option { color:#52637A; margin:3px 0 3px 24px; }
+        .or-label { color:#66768B; font-size:11px; font-weight:bold;
+            text-align:center; margin:4px; }
+        .rule { border:0; border-top:1px solid #D8E1EC; margin:12px 0; }
+        .paper-end { color:#66768B; font-size:11px; text-align:center;
+            letter-spacing:1px; margin:14px 0; }
+        .empty-state { color:#66768B; }
+        .empty { margin:50px 20px; text-align:center; font-size:15px; }
+    """
+    if print_layout:
+        styles += """
+        body { background:#FFFFFF; font:10pt Arial,sans-serif; margin:0; }
+        .paper { border:0; padding:0; }
+        .paper-title { font-size:18pt; color:#142239;
+            border-bottom:1.5pt solid #142239; }
+        .meta { background:#FFFFFF; border:0;
+            border-bottom:0.5pt solid #B8C2CF; border-radius:0; padding:5pt 2pt; }
+        .topics { background:#FFFFFF; border:0.5pt solid #B8C2CF; border-radius:0; }
+        .student-fields { background:#FFFFFF; border:0.5pt solid #B8C2CF;
+            border-radius:0; }
+        .section-title { color:#142239; background:#EAF0F6;
+            border-bottom:1pt solid #142239; border-radius:0; }
+        .question { background:#FFFFFF; border:0; border-left:1.5pt solid #142239;
+            border-radius:0; padding:5pt 8pt; margin:4pt 0; }
+        .paper-end { color:#142239; }
+        """
+    return (
+        "<html><head><meta charset=\"utf-8\"><style>"
+        + styles
+        + "</style></head><body><div class=\"paper\">"
+        + "".join(content)
+        + "</div></body></html>"
+    )
+
+
 def make_spinbox() -> QSpinBox:
     spinbox = SymbolSpinBox()
     spinbox.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.PlusMinus)
@@ -401,8 +555,8 @@ class DashboardPage(QWidget):
         grid.setVerticalSpacing(14)
         modules = [
             ("01", "Timetable studio", "Build conflict-aware weekly schedules, manage subjects and faculty, and export the final timetable.", "timetable", "SCHEDULING"),
-            ("02", "Exam paper builder", "Create 40-mark papers from topics or lesson PDFs, with optional local Ollama generation.", "question_paper", "ASSESSMENTS"),
-            ("03", "Course outcomes", "Manage course outcome records and academic mapping.", "co_entry", "ACADEMICS"),
+            ("02", "Exam paper builder", "Create 40-mark papers from topics or lesson PDFs.", "question_paper", "ASSESSMENTS"),
+            ("03", "CO Marks Entry", "Manage course outcome records and academic mapping.", "co_entry", "ACADEMICS"),
             ("04", "Admissions", "Keep student intake and admission records organised.", "admission", "STUDENT SERVICES"),
             ("05", "Semester marks", "Enter and review semester assessment marks.", "semester_marks", "ASSESSMENTS"),
             ("06", "Attendance", "Track class attendance and review student records.", "attendance", "STUDENT SERVICES"),
@@ -822,6 +976,8 @@ class QuestionPaperPage(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.pdf_paths: tuple[str, ...] = ()
+        self.subject_catalog = list_master_subjects()
+        self._added_topic_pairs: list[tuple[tuple[int, ...], str, str]] = []
         self.pool = QThreadPool.globalInstance()
         self._active_worker = None
         root = QVBoxLayout(self)
@@ -835,33 +991,89 @@ class QuestionPaperPage(QWidget):
         form_card, form = card(self, "Paper settings")
         form_card.setMinimumWidth(360)
         form_card.setMaximumWidth(500)
-        self.subject = QLineEdit()
-        self.course = QLineEdit()
+        self.course = SymbolComboBox()
+        for course_name in sorted({subject.course for subject in self.subject_catalog}):
+            self.course.addItem(course_name, course_name)
+        self.semester = SymbolComboBox()
+        self.subject = SymbolComboBox()
+        self.subject.addItem("Select a subject…", None)
+        self.course.currentIndexChanged.connect(self._course_changed)
+        self.semester.currentIndexChanged.connect(self._semester_changed)
+        self.subject.currentIndexChanged.connect(self._subject_changed)
         self.duration = QLineEdit("2 Hours")
         self.difficulty = SymbolComboBox()
         self.difficulty.addItems(["Easy", "Medium", "Hard"])
-        self.topics = QPlainTextEdit()
-        self.topics.setPlaceholderText("Enter one topic per line, or separate topics with commas…")
-        self.topics.setMinimumHeight(115)
+        self.topic_choice = SymbolComboBox()
+        self.add_topic_button = make_button("Add topic", icon_name="plus")
+        self.add_topic_button.clicked.connect(self.add_selected_topic)
+        self.added_topics = QTableWidget(0, 2)
+        self.added_topics.setObjectName("AddedTopics")
+        self.added_topics.setHorizontalHeaderLabels(["Topic", "CO"])
+        self.added_topics.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.Stretch
+        )
+        self.added_topics.horizontalHeader().setSectionResizeMode(
+            1, QHeaderView.ResizeToContents
+        )
+        self.added_topics.verticalHeader().hide()
+        self.added_topics.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.added_topics.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.added_topics.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.added_topics.setWordWrap(True)
+        self.added_topics.setMinimumHeight(125)
+        self.added_topics.setMaximumHeight(210)
+        self.added_topics.hide()
+        self.topics_empty = QLabel("No topics added yet")
+        self.topics_empty.setObjectName("Muted")
+        self.topics_empty.setAlignment(Qt.AlignCenter)
+        self.remove_topic_button = make_button(
+            "Remove selected", icon_name="trash"
+        )
+        self.remove_topic_button.setEnabled(False)
+        self.remove_topic_button.clicked.connect(self.remove_selected_topic)
         self.pdf_label = QLabel("No lesson PDFs selected")
         self.pdf_label.setObjectName("Muted")
         pick = make_button("Choose lesson PDFs", icon_name="pdf")
         pick.clicked.connect(self.choose_pdfs)
         self.programming = QCheckBox("Include programming questions")
-        self.language = QLineEdit("Python")
-        self.language.setPlaceholderText("e.g. Python, Java or C")
-        self.ollama = QCheckBox("Generate with local Ollama AI")
-        self.ollama_url = QLineEdit("http://localhost:11434")
-        self.ollama_model = QLineEdit("llama3.2")
+        self.language = SymbolComboBox()
+        self.language.setEditable(True)
+        self.language.addItems(
+            [
+                "C",
+                "C / Embedded C",
+                "HTML, CSS, JavaScript",
+                "Java",
+                "Python",
+                "SQL / PL/SQL",
+            ]
+        )
+        self.language.setCurrentIndex(-1)
         for label, widget in (
-            ("Subject", self.subject), ("Course / class", self.course),
+            ("Course", self.course), ("Semester", self.semester),
+            ("Subject", self.subject),
             ("Duration", self.duration), ("Difficulty", self.difficulty),
-            ("Topics", self.topics),
         ):
             lab = QLabel(label)
             lab.setObjectName("FieldLabel")
             form.addWidget(lab)
             form.addWidget(widget)
+        topic_label = QLabel("Choose a chapter")
+        topic_label.setObjectName("FieldLabel")
+        form.addWidget(topic_label)
+        topic_row = QHBoxLayout()
+        topic_row.addWidget(self.topic_choice, 1)
+        topic_row.addWidget(self.add_topic_button)
+        form.addLayout(topic_row)
+        added_topic_label = QLabel("Selected chapters")
+        added_topic_label.setObjectName("FieldLabel")
+        form.addWidget(added_topic_label)
+        form.addWidget(self.topics_empty)
+        form.addWidget(self.added_topics)
+        topic_actions = QHBoxLayout()
+        topic_actions.addWidget(self.remove_topic_button)
+        topic_actions.addStretch()
+        form.addLayout(topic_actions)
         form.addWidget(pick)
         form.addWidget(self.pdf_label)
         form.addSpacing(4)
@@ -870,13 +1082,7 @@ class QuestionPaperPage(QWidget):
         language_label.setObjectName("FieldLabel")
         form.addWidget(language_label)
         form.addWidget(self.language)
-        form.addSpacing(4)
-        form.addWidget(self.ollama)
-        for label, widget in (("Ollama URL", self.ollama_url), ("Model", self.ollama_model)):
-            lab = QLabel(label)
-            lab.setObjectName("FieldLabel")
-            form.addWidget(lab)
-            form.addWidget(widget)
+        self._course_changed()
         self.generate_btn = make_button("Generate question paper", True, "sparkle")
         self.generate_btn.clicked.connect(self.generate)
         form.addWidget(self.generate_btn)
@@ -884,17 +1090,128 @@ class QuestionPaperPage(QWidget):
         body.addWidget(form_card)
 
         preview_card, preview = card(self, "Paper preview")
-        self.preview = QPlainTextEdit()
-        self.preview.setPlaceholderText("Your generated question paper will appear here.")
-        self.preview.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.preview = QTextBrowser()
+        self.preview.setObjectName("PaperPreview")
+        self.preview.setOpenLinks(False)
+        self._paper_text = ""
+        self.preview.setHtml(_question_paper_html(""))
         preview.addWidget(self.preview, 1)
         actions = QHBoxLayout()
         self.export_btn = make_button("Export as text", icon_name="export")
         self.export_btn.clicked.connect(self.export)
+        self.export_pdf_btn = make_button("Export PDF", icon_name="pdf")
+        self.export_pdf_btn.clicked.connect(self.export_pdf)
         actions.addStretch()
         actions.addWidget(self.export_btn)
+        actions.addWidget(self.export_pdf_btn)
         preview.addLayout(actions)
         body.addWidget(preview_card, 1)
+
+    def _course_changed(self, *_args):
+        course_name = self.course.currentData()
+        semesters = sorted(
+            {
+                subject.semester
+                for subject in self.subject_catalog
+                if subject.course == course_name
+            }
+        )
+        self.semester.blockSignals(True)
+        self.semester.clear()
+        self.semester.addItem("Select a semester…", None)
+        for semester in semesters:
+            self.semester.addItem(_semester_label(semester), semester)
+        self.semester.setCurrentIndex(1 if semesters else 0)
+        self.semester.blockSignals(False)
+        self._semester_changed()
+
+    def _semester_changed(self, *_args):
+        course_name = self.course.currentData()
+        semester = self.semester.currentData()
+        subjects = [
+            item
+            for item in self.subject_catalog
+            if item.course == course_name and item.semester == semester
+        ]
+        self.subject.blockSignals(True)
+        self.subject.clear()
+        self.subject.addItem("Select a subject…", None)
+        for subject in subjects:
+            self.subject.addItem(
+                f"{subject.code} — {subject.name}",
+                subject.code,
+            )
+        self.subject.setCurrentIndex(0)
+        self.subject.blockSignals(False)
+        self._subject_changed()
+
+    def _subject_changed(self, *_args):
+        subject_code = self.subject.currentData()
+        self._added_topic_pairs.clear()
+        self.added_topics.setRowCount(0)
+        self.topics_empty.show()
+        self.added_topics.hide()
+        self.remove_topic_button.setEnabled(False)
+        self.topic_choice.clear()
+        self.language.setCurrentText("")
+        if not subject_code:
+            return
+        subject = next(
+            item for item in self.subject_catalog if item.code == subject_code
+        )
+        if subject.programming_language:
+            self.language.setCurrentText(subject.programming_language)
+        self.topic_choice.addItem("Select a syllabus topic…", None)
+        for chapter in list_subject_chapters(subject_code):
+            self.topic_choice.addItem(
+                f"{chapter.number}. {chapter.title}",
+                (chapter.topic_ids, chapter.title, chapter.course_outcome),
+            )
+
+    def add_selected_topic(self):
+        selected = self.topic_choice.currentData()
+        if not selected:
+            return
+        topic_ids, title, course_outcome = selected
+        self._append_topic(topic_ids, title, course_outcome)
+
+    def _append_topic(
+        self,
+        topic_ids: tuple[int, ...],
+        title: str,
+        course_outcome: str,
+    ) -> bool:
+        if any(
+            existing_title.casefold() == title.casefold()
+            for _, existing_title, _ in self._added_topic_pairs
+        ):
+            return False
+        self._added_topic_pairs.append((topic_ids, title, course_outcome))
+        row = self.added_topics.rowCount()
+        self.added_topics.insertRow(row)
+        topic_item = QTableWidgetItem(title)
+        topic_item.setData(Qt.UserRole, (topic_ids, title, course_outcome))
+        topic_item.setToolTip(title)
+        co_item = QTableWidgetItem(course_outcome)
+        co_item.setTextAlignment(Qt.AlignCenter)
+        self.added_topics.setItem(row, 0, topic_item)
+        self.added_topics.setItem(row, 1, co_item)
+        self.added_topics.resizeRowsToContents()
+        self.added_topics.setCurrentCell(row, 0)
+        self.topics_empty.hide()
+        self.added_topics.show()
+        self.remove_topic_button.setEnabled(True)
+        return True
+
+    def remove_selected_topic(self):
+        row = self.added_topics.currentRow()
+        if row < 0:
+            return
+        self.added_topics.removeRow(row)
+        del self._added_topic_pairs[row]
+        self.topics_empty.setVisible(not self._added_topic_pairs)
+        self.added_topics.setVisible(bool(self._added_topic_pairs))
+        self.remove_topic_button.setEnabled(bool(self._added_topic_pairs))
 
     def choose_pdfs(self):
         paths, _ = QFileDialog.getOpenFileNames(self, "Choose lesson PDFs", "", "PDF files (*.pdf)")
@@ -903,21 +1220,36 @@ class QuestionPaperPage(QWidget):
             self.pdf_label.setText(f"{len(paths)} PDF file(s) selected")
 
     def generate(self):
+        selected_pairs = tuple(self._added_topic_pairs)
         values = {
-            "subject": self.subject.text(),
-            "course": self.course.text(),
+            "subject": self.subject.currentText(),
+            "subject_code": str(self.subject.currentData() or ""),
+            "course": f"{self.course.currentText()} — {self.semester.currentText()}",
             "duration": self.duration.text(),
             "difficulty": self.difficulty.currentText(),
-            "programming_language": self.language.text(),
-            "ollama_url": self.ollama_url.text(),
-            "ollama_model": self.ollama_model.text(),
+            "programming_language": self.language.currentText(),
         }
-        raw_topics = self.topics.toPlainText()
+        raw_topics = "\n".join(title for _, title, _ in selected_pairs)
+        selected_topic_ids = tuple(
+            topic_id
+            for topic_ids, _, _ in selected_pairs
+            for topic_id in topic_ids
+        )
+        selected_topic_titles = tuple(title for _, title, _ in selected_pairs)
         include_programming = self.programming.isChecked()
-        use_ollama = self.ollama.isChecked()
         self.generate_btn.setEnabled(False)
         self.generate_btn.setText("Generating…")
-        worker = FunctionWorker(lambda: produce_paper(values, raw_topics, self.pdf_paths, include_programming, use_ollama))
+        worker = FunctionWorker(
+            lambda: produce_paper(
+                values,
+                raw_topics,
+                self.pdf_paths,
+                include_programming,
+                (),
+                selected_topic_titles,
+                selected_topic_ids,
+            )
+        )
         self._active_worker = worker
         worker.signals.finished.connect(self._generated)
         worker.signals.failed.connect(self._failed)
@@ -927,7 +1259,8 @@ class QuestionPaperPage(QWidget):
         self._active_worker = None
         self.generate_btn.setEnabled(True)
         self.generate_btn.setText("Generate question paper")
-        self.preview.setPlainText(paper)
+        self._paper_text = paper
+        self.preview.setHtml(_question_paper_html(paper))
 
     def _failed(self, message):
         self._active_worker = None
@@ -936,7 +1269,7 @@ class QuestionPaperPage(QWidget):
         QMessageBox.warning(self, "Could not generate paper", message)
 
     def export(self):
-        text = self.preview.toPlainText()
+        text = getattr(self, "_paper_text", "")
         if not text.strip():
             QMessageBox.information(self, "Export", "Generate a paper first.")
             return
@@ -944,6 +1277,48 @@ class QuestionPaperPage(QWidget):
         if path:
             Path(path).write_text(text, encoding="utf-8")
             QMessageBox.information(self, "Export", f"Saved question paper to:\n{path}")
+
+    def export_pdf(self):
+        if not self._paper_text.strip():
+            QMessageBox.information(self, "Export PDF", "Generate a paper first.")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export question paper as PDF",
+            "question-paper.pdf",
+            "PDF files (*.pdf)",
+        )
+        if not path:
+            return
+        pdf_path = Path(path)
+        if pdf_path.suffix.casefold() != ".pdf":
+            pdf_path = pdf_path.with_suffix(".pdf")
+        try:
+            writer = QPdfWriter(str(pdf_path))
+            writer.setResolution(300)
+            writer.setPageLayout(
+                QPageLayout(
+                    QPageSize(QPageSize.PageSizeId.A4),
+                    QPageLayout.Orientation.Portrait,
+                    QMarginsF(15, 15, 15, 15),
+                )
+            )
+            document = QTextDocument()
+            document.setHtml(_question_paper_html(self._paper_text, print_layout=True))
+            document.setPageSize(
+                writer.pageLayout().paintRect(QPageLayout.Unit.Point).size()
+            )
+            document.print_(writer)
+            if not pdf_path.is_file() or pdf_path.stat().st_size == 0:
+                raise OSError("The PDF output file was not created.")
+        except (OSError, RuntimeError) as exc:
+            QMessageBox.warning(self, "Could not export PDF", str(exc))
+            return
+        QMessageBox.information(
+            self,
+            "Export PDF",
+            f"Saved question paper to:\n{pdf_path}",
+        )
 
 
 class PlaceholderPage(QWidget):
@@ -1171,6 +1546,10 @@ def apply_theme(app: QApplication):
         QLineEdit, QComboBox, QSpinBox, QPlainTextEdit { background: #FFFFFF; color: #1D2B42; border: 1px solid #C9D5E2; border-radius: 9px; padding: 9px 11px; selection-background-color: #C8EDE7; selection-color: #173C3A; min-height: 22px; }
         QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QPlainTextEdit:hover { border-color: #8EA5BC; }
         QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus { border: 1px solid #0F9B8E; background: #FFFFFF; }
+        QTableWidget#AddedTopics { background: #F7F9FC; color: #1D2B42; border: 1px solid #D8E1EC; border-radius: 9px; outline: 0; }
+        QTableWidget#AddedTopics::item { background: #FFFFFF; padding: 7px 9px; border-bottom: 1px solid #E7EDF3; }
+        QTableWidget#AddedTopics::item:selected { background: #DDF1ED; color: #174D49; }
+        QTextBrowser#PaperPreview { background: #EEF3F8; color: #1D2B42; border: 1px solid #D8E1EC; border-radius: 10px; padding: 8px; selection-background-color: #C8EDE7; selection-color: #173C3A; }
         QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 36px; background: #F1F5F9; border-left: 1px solid #D8E1EC; border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
         QComboBox::down-arrow { image: none; width: 0; height: 0; }
         QSpinBox, QDoubleSpinBox { padding-right: 38px; }

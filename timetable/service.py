@@ -1,6 +1,6 @@
 """Python service for timetable validation, generation, and session storage.
 
-By default everything lives in memory. Pass a store (see `cms_timetable.storage`)
+By default everything lives in memory. Pass a store (see `timetable.storage`)
 to keep the setup data and saved schedules across restarts.
 """
 
@@ -11,7 +11,7 @@ from datetime import date, datetime, time
 import logging
 from typing import Any, Protocol
 
-from cms_timetable.models import (
+from timetable.models import (
     AcademicTerm,
     Cohort,
     CohortSubjectRequirement,
@@ -28,12 +28,12 @@ from cms_timetable.models import (
     TimeSlot,
     ValidationIssue,
 )
-from cms_timetable.scheduler import (
+from timetable.scheduler import (
     DEFAULT_MAX_ATTEMPTS,
     DEFAULT_TIME_LIMIT_SECONDS,
     generate_timetable,
 )
-from cms_timetable.validator import validate_inputs, validate_schedule
+from timetable.validator import validate_inputs, validate_schedule
 
 
 logger = logging.getLogger(__name__)
