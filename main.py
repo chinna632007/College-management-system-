@@ -573,10 +573,14 @@ class CMSApp(tk.Tk):
     ) -> None:
         super().__init__()
         self.title("College Management System")
-        self.geometry("1160x740")
         self.minsize(560, 520)
         self.configure(bg=COLORS["background"])
-        self._center_window(1160, 740)
+        screen_width = self.winfo_screenwidth()
+        screen_height = self.winfo_screenheight()
+        self._center_window(
+            max(560, screen_width - 64),
+            max(520, screen_height - 96),
+        )
 
         self.active_view = "dashboard"
         self.cards: list[ModuleCard] = []
@@ -815,15 +819,13 @@ class CMSApp(tk.Tk):
     def _on_module_canvas_configure(self, event) -> None:
         if self._module_canvas is None:
             return
-        target_width = min(event.width, 1040)
         self._module_canvas.coords(self._module_window, event.width // 2, 0)
-        self._module_canvas.itemconfigure(self._module_window, width=target_width)
+        self._module_canvas.itemconfigure(self._module_window, width=event.width)
         self._update_module_scroll_region()
 
     def _on_canvas_configure(self, event) -> None:
-        target_width = min(event.width, 1140)
         self.dashboard_canvas.coords(self._dashboard_window, event.width // 2, 0)
-        self.dashboard_canvas.itemconfigure(self._dashboard_window, width=target_width)
+        self.dashboard_canvas.itemconfigure(self._dashboard_window, width=event.width)
         self._update_scroll_region()
 
     def _on_window_resize(self, event) -> None:
