@@ -49,6 +49,7 @@ class TestCMSApp(unittest.TestCase):
     def test_timetable_card_opens_workspace_and_preserves_state(self) -> None:
         self.app.open_module("timetable")
         self.app.update_idletasks()
+        self.assertIsNone(self.app._module_canvas)
         self.assertIsInstance(self.app.timetable_workspace, TimetableWorkspace)
         self.assertTrue(self.app.timetable_workspace.winfo_exists())
 
@@ -75,6 +76,18 @@ class TestCMSApp(unittest.TestCase):
         self.app.update_idletasks()
         self.assertIsInstance(self.app.question_paper_generator, QuestionPaperGenerator)
         self.assertTrue(self.app.question_paper_generator.winfo_exists())
+        self.assertIsInstance(self.app._module_canvas, tk.Canvas)
+
+    def test_planned_modules_open_in_scrollable_pages(self) -> None:
+        self.app.open_module("admission")
+        self.app.update_idletasks()
+
+        self.assertEqual(self.app.active_view, "admission")
+        self.assertIsInstance(self.app._module_canvas, tk.Canvas)
+
+        self.app.show_dashboard()
+        self.app.update_idletasks()
+        self.assertIsNone(self.app._module_canvas)
 
     def test_grid_reflows_on_narrow_width(self) -> None:
         self.app._reflow_cards(700)

@@ -118,18 +118,18 @@ MODULES = (
 MODULE_BY_KEY = {module["key"]: module for module in MODULES}
 
 COLORS = {
-    "background": "#E8ECF3",
-    "bar": "#F4F6FA",
-    "surface": "#F7F9FC",
-    "surface_hover": "#FCFDFE",
-    "chip": "#EDF1F7",
+    "background": "#F3F6FB",
+    "bar": "#FFFFFF",
+    "surface": "#FFFFFF",
+    "surface_hover": "#FBFDFF",
+    "chip": "#F1F4F9",
     "text": "#1E293B",
     "text_secondary": "#526075",
     "muted": "#64748B",
-    "border": "#D6DFEC",
-    "divider": "#E2E8F0",
-    "shadow": "#DCE3EE",
-    "eyebrow_bg": "#E2E7F7",
+    "border": "#E2E8F0",
+    "divider": "#E8EDF4",
+    "shadow": "#E5EAF2",
+    "eyebrow_bg": "#EEF2FF",
     "eyebrow_fg": "#3730A3",
     "eyebrow_border": "#C7D2FE",
     "primary": "#4F46E5",
@@ -505,7 +505,11 @@ class ModuleCard(RoundedPanel):
 
         status_lbl = tk.Label(
             footer,
-            text="Module ready",
+            text=(
+                "Ready to open"
+                if self.module["key"] in {"timetable", "question_paper"}
+                else "Planned workspace"
+            ),
             bg=COLORS["surface"],
             fg=COLORS["muted"],
             font=("Segoe UI", 9),
@@ -588,6 +592,8 @@ class CMSApp(tk.Tk):
         )
         self.timetable_workspace: TimetableWorkspace | None = None
         self.question_paper_generator: QuestionPaperGenerator | None = None
+        self._module_canvas: tk.Canvas | None = None
+        self._module_scrollbar: ttk.Scrollbar | None = None
 
         self._build_shell()
         self._build_dashboard()
@@ -711,9 +717,7 @@ class CMSApp(tk.Tk):
         canvas.bind("<Configure>", self._on_canvas_configure)
         canvas.bind_all(
             "<MouseWheel>",
-            lambda event: canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-            if self.active_view == "dashboard" and self.scrollbar.winfo_ismapped()
-            else None,
+            self._on_mousewheel,
         )
 
         RoundedPill(
@@ -776,6 +780,46 @@ class CMSApp(tk.Tk):
         elif not needs_scroll and self.scrollbar.winfo_ismapped():
             self.scrollbar.grid_forget()
 
+    def _on_mousewheel(self, event) -> str | None:
+        if event.widget.winfo_class() == "Text":
+            return None
+
+        if self.active_view == "dashboard":
+            canvas, scrollbar = self.dashboard_canvas, self.scrollbar
+        elif self.active_view != "timetable":
+            canvas, scrollbar = self._module_canvas, self._module_scrollbar
+        else:
+            return None
+
+        if canvas is None or scrollbar is None or not scrollbar.winfo_ismapped():
+            return None
+        units = int(event.delta / 120)
+        if units:
+            canvas.yview_scroll(-units, "units")
+            return "break"
+        return None
+
+    def _update_module_scroll_region(self) -> None:
+        if self._module_canvas is None or self._module_scrollbar is None:
+            return
+        bbox = self._module_canvas.bbox("all")
+        if not bbox:
+            return
+        self._module_canvas.configure(scrollregion=bbox)
+        needs_scroll = (bbox[3] - bbox[1]) > (self._module_canvas.winfo_height() + 4)
+        if needs_scroll and not self._module_scrollbar.winfo_ismapped():
+            self._module_scrollbar.grid(row=0, column=1, sticky="ns")
+        elif not needs_scroll and self._module_scrollbar.winfo_ismapped():
+            self._module_scrollbar.grid_forget()
+
+    def _on_module_canvas_configure(self, event) -> None:
+        if self._module_canvas is None:
+            return
+        target_width = min(event.width, 1040)
+        self._module_canvas.coords(self._module_window, event.width // 2, 0)
+        self._module_canvas.itemconfigure(self._module_window, width=target_width)
+        self._update_module_scroll_region()
+
     def _on_canvas_configure(self, event) -> None:
         target_width = min(event.width, 1140)
         self.dashboard_canvas.coords(self._dashboard_window, event.width // 2, 0)
@@ -828,6 +872,8 @@ class CMSApp(tk.Tk):
     def _clear_content(self) -> None:
         self.timetable_workspace = None
         self.question_paper_generator = None
+        self._module_canvas = None
+        self._module_scrollbar = None
         for child in self.content.winfo_children():
             if child is self.dashboard:
                 child.grid_forget()
@@ -885,23 +931,32 @@ class CMSApp(tk.Tk):
             self.timetable_workspace.grid(row=1, column=0, sticky="nsew")
             return
 
-        page = tk.Frame(self.content, bg=COLORS["background"], padx=40, pady=32)
+        page = tk.Frame(self.content, bg=COLORS["background"])
         page.grid(row=0, column=0, sticky="nsew")
         page.columnconfigure(0, weight=1)
+        page.rowconfigure(0, weight=1)
 
-        wrapper = tk.Frame(page, bg=COLORS["background"])
-        wrapper.grid(row=0, column=0, sticky="n")
+        canvas = tk.Canvas(
+            page,
+            background=COLORS["background"],
+            highlightthickness=0,
+            bd=0,
+        )
+        scrollbar = ttk.Scrollbar(page, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.grid(row=0, column=0, sticky="nsew")
+        self._module_canvas = canvas
+        self._module_scrollbar = scrollbar
+
+        viewport = tk.Frame(canvas, bg=COLORS["background"], padx=30, pady=24)
+        viewport.columnconfigure(0, weight=1)
+        self._module_window = canvas.create_window((0, 0), window=viewport, anchor="n")
+        viewport.bind("<Configure>", lambda _event: self._update_module_scroll_region())
+        canvas.bind("<Configure>", self._on_module_canvas_configure)
+
+        wrapper = tk.Frame(viewport, bg=COLORS["background"])
+        wrapper.grid(row=0, column=0, sticky="ew")
         wrapper.columnconfigure(0, weight=1)
-
-        width_bar = tk.Frame(wrapper, bg=COLORS["background"], height=1, width=980)
-        width_bar.grid(row=0, column=0, sticky="ew")
-
-        def _cap_wrapper(event) -> None:
-            w = min(max(event.width - 80, 320), 980)
-            if int(width_bar.cget("width")) != w:
-                width_bar.configure(width=w)
-
-        page.bind("<Configure>", _cap_wrapper)
 
         RoundedPill(
             wrapper,
@@ -967,6 +1022,36 @@ class CMSApp(tk.Tk):
             anchor="w",
         ).grid(row=2, column=0, sticky="w", pady=(8, 24))
 
+        notice = tk.Frame(panel, bg=module["tint"], padx=16, pady=13)
+        notice.grid(row=3, column=0, sticky="ew", pady=(0, 22))
+        notice.columnconfigure(1, weight=1)
+        status_dot = tk.Canvas(
+            notice,
+            width=10,
+            height=10,
+            bg=module["tint"],
+            highlightthickness=0,
+            bd=0,
+        )
+        status_dot.grid(row=0, column=0, rowspan=2, padx=(0, 12))
+        status_dot.create_oval(1, 1, 9, 9, fill=module["accent"], outline="")
+        tk.Label(
+            notice,
+            text="This workspace is planned",
+            bg=module["tint"],
+            fg=module["pill_fg"],
+            font=("Segoe UI", 10, "bold"),
+            anchor="w",
+        ).grid(row=0, column=1, sticky="w")
+        tk.Label(
+            notice,
+            text="It will be available when this workflow is implemented.",
+            bg=module["tint"],
+            fg=COLORS["text_secondary"],
+            font=("Segoe UI", 9),
+            anchor="w",
+        ).grid(row=1, column=1, sticky="w", pady=(2, 0))
+
         RoundedPill(
             panel,
             text="Return to Dashboard",
@@ -979,7 +1064,7 @@ class CMSApp(tk.Tk):
             pady=9,
             radius=10,
             font_spec=("Segoe UI", 10, "bold"),
-        ).grid(row=3, column=0, sticky="w")
+        ).grid(row=4, column=0, sticky="w")
 
     def refresh_db_status(self) -> None:
         """Check the SQLite database in a worker thread without freezing the window."""

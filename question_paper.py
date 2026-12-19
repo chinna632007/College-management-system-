@@ -17,12 +17,12 @@ from urllib import request as urllib_request
 
 
 COLORS = {
-    "background": "#E8ECF3",
+    "background": "#F3F6FB",
     "surface": "#FFFFFF",
     "text": "#1E293B",
     "secondary": "#526075",
     "muted": "#64748B",
-    "border": "#D6DFEC",
+    "border": "#E2E8F0",
     "accent": "#0D9488",
     "accent_hover": "#0F766E",
     "tint": "#E2F3F0",
@@ -1289,14 +1289,29 @@ class QuestionPaperGenerator(tk.Frame):
         self._build_form()
         self._build_preview()
 
+    def _on_resize(self, event) -> None:
+        if event.widget is self:
+            self.description_label.configure(wraplength=max(min(event.width - 20, 900), 320))
+
     def _section_label(self, parent: tk.Misc, text: str) -> tk.Label:
         return tk.Label(
             parent,
             text=text,
             bg=COLORS["surface"],
-            fg=COLORS["secondary"],
-            font=("Segoe UI", 8, "bold"),
+            fg=COLORS["accent_hover"],
+            font=("Segoe UI", 9, "bold"),
             anchor="w",
+        )
+
+    def _card_frame(self, parent: tk.Misc) -> tk.Frame:
+        return tk.Frame(
+            parent,
+            bg=COLORS["surface"],
+            padx=18,
+            pady=16,
+            highlightthickness=1,
+            highlightbackground=COLORS["border"],
+            highlightcolor=COLORS["border"],
         )
 
     def _entry(self, parent: tk.Misc, variable: tk.Variable, **extra) -> tk.Entry:
@@ -1305,9 +1320,11 @@ class QuestionPaperGenerator(tk.Frame):
             textvariable=variable,
             bg="#FFFFFF",
             fg=COLORS["text"],
-            relief="solid",
-            bd=1,
-            highlightthickness=0,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=COLORS["border"],
+            highlightcolor=COLORS["accent"],
             font=("Segoe UI", 10),
             **extra,
         )
@@ -1321,8 +1338,18 @@ class QuestionPaperGenerator(tk.Frame):
             font=("Segoe UI", 18, "bold"),
             anchor="w",
         ).grid(row=0, column=0, sticky="w", pady=(0, 2))
-
+        self.columnconfigure(1, weight=0)
         tk.Label(
+            self,
+            text="40 MARKS",
+            bg=COLORS["tint"],
+            fg=COLORS["accent_hover"],
+            padx=10,
+            pady=5,
+            font=("Segoe UI", 8, "bold"),
+        ).grid(row=0, column=1, sticky="e", padx=(12, 0), pady=(0, 2))
+
+        self.description_label = tk.Label(
             self,
             text=(
                 "Choose a difficulty for any subject, then enter topics or upload a "
@@ -1335,7 +1362,11 @@ class QuestionPaperGenerator(tk.Frame):
             anchor="w",
             wraplength=900,
             justify="left",
-        ).grid(row=1, column=0, sticky="w", pady=(0, 14))
+        )
+        self.description_label.grid(
+            row=1, column=0, columnspan=2, sticky="ew", pady=(0, 14)
+        )
+        self.bind("<Configure>", self._on_resize)
 
         self.variables = {
             "course": tk.StringVar(value=DCME_COURSE),
@@ -1353,7 +1384,7 @@ class QuestionPaperGenerator(tk.Frame):
         }
 
         # ---------------- Card 1: Paper Details ----------------
-        details_card = tk.Frame(self, bg=COLORS["surface"], padx=16, pady=14)
+        details_card = self._card_frame(self)
         details_card.grid(row=2, column=0, sticky="ew", pady=(0, 10))
         details_card.columnconfigure(1, weight=1)
         details_card.columnconfigure(3, weight=1)
@@ -1443,7 +1474,7 @@ class QuestionPaperGenerator(tk.Frame):
         ).grid(row=3, column=1, sticky="ew", padx=(0, 14), pady=4)
 
         # ---------------- Card 2: Source ----------------
-        source_card = tk.Frame(self, bg=COLORS["surface"], padx=16, pady=14)
+        source_card = self._card_frame(self)
         source_card.grid(row=3, column=0, sticky="ew", pady=(0, 10))
         source_card.columnconfigure(0, weight=1)
 
@@ -1501,9 +1532,11 @@ class QuestionPaperGenerator(tk.Frame):
             wrap="word",
             bg="#FFFFFF",
             fg=COLORS["text"],
-            relief="solid",
-            bd=1,
-            highlightthickness=0,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=COLORS["border"],
+            highlightcolor=COLORS["accent"],
             font=("Segoe UI", 9),
         )
         self.topics_input.grid(row=4, column=0, sticky="ew")
@@ -1537,7 +1570,7 @@ class QuestionPaperGenerator(tk.Frame):
         self.pdf_status.grid(row=0, column=1, sticky="w", padx=(10, 0))
 
         # ---------------- Card 3: Options ----------------
-        options_card = tk.Frame(self, bg=COLORS["surface"], padx=16, pady=14)
+        options_card = self._card_frame(self)
         options_card.grid(row=4, column=0, sticky="ew", pady=(0, 14))
         options_card.columnconfigure(3, weight=1)
 
@@ -1702,7 +1735,7 @@ class QuestionPaperGenerator(tk.Frame):
 
 
     def _build_preview(self) -> None:
-        preview_card = tk.Frame(self, bg=COLORS["surface"], padx=16, pady=14)
+        preview_card = self._card_frame(self)
         preview_card.grid(row=6, column=0, sticky="nsew", pady=(0, 10))
         preview_card.columnconfigure(0, weight=1)
         preview_card.rowconfigure(1, weight=1)
@@ -1711,8 +1744,8 @@ class QuestionPaperGenerator(tk.Frame):
             preview_card,
             text="PAPER PREVIEW",
             bg=COLORS["surface"],
-            fg=COLORS["muted"],
-            font=("Segoe UI", 8, "bold"),
+            fg=COLORS["accent_hover"],
+            font=("Segoe UI", 9, "bold"),
         ).grid(row=0, column=0, sticky="w", pady=(0, 6))
         self.preview = scrolledtext.ScrolledText(
             preview_card,
@@ -1720,9 +1753,11 @@ class QuestionPaperGenerator(tk.Frame):
             wrap="word",
             bg="#FFFFFF",
             fg=COLORS["text"],
-            relief="solid",
-            bd=1,
-            highlightthickness=0,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=COLORS["border"],
+            highlightcolor=COLORS["accent"],
             padx=12,
             pady=10,
             font=("Times New Roman", 10),
