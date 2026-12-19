@@ -17,15 +17,17 @@ from urllib import request as urllib_request
 
 
 COLORS = {
-    "background": "#F3F6FB",
-    "surface": "#FFFFFF",
+    "background": "#E7ECF4",
+    "surface": "#F5F7FB",
     "text": "#1E293B",
     "secondary": "#526075",
     "muted": "#64748B",
-    "border": "#E2E8F0",
+    "border": "#CDD7E5",
     "accent": "#0D9488",
     "accent_hover": "#0F766E",
-    "tint": "#E2F3F0",
+    "tint": "#DDF0EE",
+    "button": "#E3ECEC",
+    "button_hover": "#D0E2E1",
 }
 
 STOP_WORDS = {
@@ -1286,8 +1288,39 @@ class QuestionPaperGenerator(tk.Frame):
         self._results: queue.Queue[tuple[str, str]] = queue.Queue()
         self._poll_job = None
         self.selected_topics: list[str] = []
+        self._configure_styles()
         self._build_form()
         self._build_preview()
+
+    def _configure_styles(self) -> None:
+        style = ttk.Style(self)
+        style.configure(
+            "CMS.TCombobox",
+            padding=(10, 6),
+            fieldbackground="#FFFFFF",
+            background=COLORS["button"],
+            foreground=COLORS["text"],
+            bordercolor=COLORS["border"],
+            lightcolor=COLORS["border"],
+            darkcolor=COLORS["border"],
+            arrowsize=14,
+            font=("Segoe UI", 9),
+        )
+        style.map(
+            "CMS.TCombobox",
+            fieldbackground=[
+                ("readonly", "#FFFFFF"),
+                ("disabled", "#E9EEF4"),
+            ],
+            foreground=[
+                ("disabled", COLORS["muted"]),
+                ("readonly", COLORS["text"]),
+            ],
+            bordercolor=[
+                ("focus", COLORS["accent"]),
+                ("readonly", COLORS["border"]),
+            ],
+        )
 
     def _on_resize(self, event) -> None:
         if event.widget is self:
@@ -1325,9 +1358,54 @@ class QuestionPaperGenerator(tk.Frame):
             highlightthickness=1,
             highlightbackground=COLORS["border"],
             highlightcolor=COLORS["accent"],
+            disabledbackground="#E9EEF4",
+            disabledforeground=COLORS["muted"],
+            insertbackground=COLORS["accent"],
             font=("Segoe UI", 10),
             **extra,
         )
+
+    def _button(
+        self,
+        parent: tk.Misc,
+        text: str,
+        command,
+        primary: bool = False,
+        padx: int = 14,
+        pady: int = 7,
+        **extra,
+    ) -> tk.Button:
+        bg = COLORS["accent"] if primary else COLORS["button"]
+        fg = "#FFFFFF" if primary else COLORS["accent_hover"]
+        hover_bg = COLORS["accent_hover"] if primary else COLORS["button_hover"]
+        button = tk.Button(
+            parent,
+            text=text,
+            command=command,
+            bg=bg,
+            fg=fg,
+            activebackground=hover_bg,
+            activeforeground=fg,
+            disabledforeground="#AAB6C4",
+            relief="flat",
+            bd=0,
+            padx=padx,
+            pady=pady,
+            font=("Segoe UI", 9, "bold"),
+            cursor="hand2",
+            **extra,
+        )
+        button.bind(
+            "<Enter>",
+            lambda _event: button.configure(bg=hover_bg)
+            if button["state"] == "normal" else None,
+        )
+        button.bind(
+            "<Leave>",
+            lambda _event: button.configure(bg=bg)
+            if button["state"] == "normal" else None,
+        )
+        return button
 
     def _build_form(self) -> None:
         tk.Label(
@@ -1385,7 +1463,7 @@ class QuestionPaperGenerator(tk.Frame):
 
         # ---------------- Card 1: Paper Details ----------------
         details_card = self._card_frame(self)
-        details_card.grid(row=2, column=0, sticky="ew", pady=(0, 10))
+        details_card.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(0, 10))
         details_card.columnconfigure(1, weight=1)
         details_card.columnconfigure(3, weight=1)
 
@@ -1407,6 +1485,7 @@ class QuestionPaperGenerator(tk.Frame):
             values=(DCME_COURSE,),
             state="readonly",
             width=26,
+            style="CMS.TCombobox",
         )
         course_combo.grid(row=1, column=1, sticky="ew", padx=(0, 14), pady=4, ipady=4)
 
@@ -1424,6 +1503,7 @@ class QuestionPaperGenerator(tk.Frame):
             values=(DCME_CLASS,),
             state="readonly",
             width=12,
+            style="CMS.TCombobox",
         )
         class_combo.grid(row=1, column=3, sticky="ew", pady=4, ipady=4)
 
@@ -1441,6 +1521,7 @@ class QuestionPaperGenerator(tk.Frame):
             values=tuple(DCME_SUBJECTS.keys()),
             state="readonly",
             width=26,
+            style="CMS.TCombobox",
         )
         self.subject_combo.grid(row=2, column=1, sticky="ew", padx=(0, 14), pady=4, ipady=4)
         self.subject_combo.bind("<<ComboboxSelected>>", self._on_subject_selected)
@@ -1471,11 +1552,12 @@ class QuestionPaperGenerator(tk.Frame):
             values=DIFFICULTY_LEVELS,
             state="readonly",
             width=12,
+            style="CMS.TCombobox",
         ).grid(row=3, column=1, sticky="ew", padx=(0, 14), pady=4)
 
         # ---------------- Card 2: Source ----------------
         source_card = self._card_frame(self)
-        source_card.grid(row=3, column=0, sticky="ew", pady=(0, 10))
+        source_card.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(0, 10))
         source_card.columnconfigure(0, weight=1)
 
         self._section_label(source_card, "Source").grid(
@@ -1499,23 +1581,14 @@ class QuestionPaperGenerator(tk.Frame):
             state="readonly",
             width=40,
             font=("Segoe UI", 9),
+            style="CMS.TCombobox",
         )
         self.topics_combo.grid(row=0, column=0, sticky="ew", padx=(0, 8))
         self.topics_combo.bind("<<ComboboxSelected>>", self._on_topic_selected)
-        tk.Button(
+        self._button(
             topic_row,
-            text="+ Add",
+            text="+ Add topic",
             command=self._add_selected_topic,
-            bg=COLORS["tint"],
-            fg=COLORS["accent_hover"],
-            activebackground="#CDEBE6",
-            activeforeground=COLORS["accent_hover"],
-            relief="flat",
-            bd=0,
-            padx=10,
-            pady=4,
-            font=("Segoe UI", 9, "bold"),
-            cursor="hand2",
         ).grid(row=0, column=1, sticky="w")
 
         tk.Label(
@@ -1537,6 +1610,7 @@ class QuestionPaperGenerator(tk.Frame):
             highlightthickness=1,
             highlightbackground=COLORS["border"],
             highlightcolor=COLORS["accent"],
+            insertbackground=COLORS["accent"],
             font=("Segoe UI", 9),
         )
         self.topics_input.grid(row=4, column=0, sticky="ew")
@@ -1544,34 +1618,26 @@ class QuestionPaperGenerator(tk.Frame):
         source_row = tk.Frame(source_card, bg=COLORS["surface"])
         source_row.grid(row=5, column=0, sticky="ew")
         source_row.columnconfigure(1, weight=1)
-        tk.Button(
+        self._button(
             source_row,
-            text="Choose Lesson PDFs",
+            text="Choose lesson PDFs",
             command=self.choose_pdfs,
-            bg=COLORS["tint"],
-            fg=COLORS["accent_hover"],
-            activebackground="#CDEBE6",
-            activeforeground=COLORS["accent_hover"],
-            relief="flat",
-            bd=0,
-            padx=12,
-            pady=6,
-            font=("Segoe UI", 9, "bold"),
-            cursor="hand2",
         ).grid(row=0, column=0, sticky="w")
         self.pdf_status = tk.Label(
             source_row,
             text="No PDFs selected",
             bg=COLORS["surface"],
-            fg=COLORS["muted"],
+            fg=COLORS["secondary"],
             font=("Segoe UI", 8),
             anchor="w",
+            wraplength=620,
+            justify="left",
         )
         self.pdf_status.grid(row=0, column=1, sticky="w", padx=(10, 0))
 
         # ---------------- Card 3: Options ----------------
         options_card = self._card_frame(self)
-        options_card.grid(row=4, column=0, sticky="ew", pady=(0, 14))
+        options_card.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(0, 14))
         options_card.columnconfigure(3, weight=1)
 
         self._section_label(options_card, "Options").grid(
@@ -1588,6 +1654,7 @@ class QuestionPaperGenerator(tk.Frame):
             fg=COLORS["text"],
             activebackground=COLORS["surface"],
             activeforeground=COLORS["text"],
+            selectcolor=COLORS["background"],
             font=("Segoe UI", 9),
             anchor="w",
         )
@@ -1618,6 +1685,7 @@ class QuestionPaperGenerator(tk.Frame):
             fg=COLORS["text"],
             activebackground=COLORS["surface"],
             activeforeground=COLORS["text"],
+            selectcolor=COLORS["background"],
             font=("Segoe UI", 9),
             anchor="w",
         )
@@ -1655,38 +1723,22 @@ class QuestionPaperGenerator(tk.Frame):
 
         # ---------------- Actions ----------------
         actions = tk.Frame(self, bg=COLORS["background"])
-        actions.grid(row=5, column=0, sticky="ew", pady=(0, 10))
-        self.generate_button = tk.Button(
+        actions.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(0, 10))
+        self.generate_button = self._button(
             actions,
             text="Generate Mid Paper",
             command=self.generate,
-            bg=COLORS["accent"],
-            fg="#FFFFFF",
-            activebackground=COLORS["accent_hover"],
-            activeforeground="#FFFFFF",
-            disabledforeground="#CFEDE9",
-            relief="flat",
-            bd=0,
+            primary=True,
             padx=20,
             pady=8,
-            font=("Segoe UI", 9, "bold"),
-            cursor="hand2",
         )
         self.generate_button.pack(side="left")
-        self.export_button = tk.Button(
+        self.export_button = self._button(
             actions,
             text="Export as Text",
             command=self.export,
-            bg=COLORS["surface"],
-            fg=COLORS["secondary"],
-            activebackground="#E6EBF2",
-            activeforeground=COLORS["text"],
-            relief="flat",
-            bd=0,
             padx=16,
             pady=8,
-            font=("Segoe UI", 9, "bold"),
-            cursor="hand2",
             state="disabled",
         )
         self.export_button.pack(side="left", padx=(8, 0))
@@ -1736,7 +1788,7 @@ class QuestionPaperGenerator(tk.Frame):
 
     def _build_preview(self) -> None:
         preview_card = self._card_frame(self)
-        preview_card.grid(row=6, column=0, sticky="nsew", pady=(0, 10))
+        preview_card.grid(row=6, column=0, columnspan=2, sticky="nsew", pady=(0, 10))
         preview_card.columnconfigure(0, weight=1)
         preview_card.rowconfigure(1, weight=1)
 
@@ -1758,6 +1810,7 @@ class QuestionPaperGenerator(tk.Frame):
             highlightthickness=1,
             highlightbackground=COLORS["border"],
             highlightcolor=COLORS["accent"],
+            insertbackground=COLORS["accent"],
             padx=12,
             pady=10,
             font=("Times New Roman", 10),

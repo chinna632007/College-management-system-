@@ -118,18 +118,21 @@ MODULES = (
 MODULE_BY_KEY = {module["key"]: module for module in MODULES}
 
 COLORS = {
-    "background": "#F3F6FB",
-    "bar": "#FFFFFF",
-    "surface": "#FFFFFF",
-    "surface_hover": "#FBFDFF",
-    "chip": "#F1F4F9",
+    "background": "#E7ECF4",
+    "bar": "#1F2C42",
+    "bar_text": "#F8FAFC",
+    "bar_muted": "#BAC7D8",
+    "statusbar": "#E3E9F2",
+    "surface": "#F5F7FB",
+    "surface_hover": "#FFFFFF",
+    "chip": "#E6ECF5",
     "text": "#1E293B",
     "text_secondary": "#526075",
     "muted": "#64748B",
-    "border": "#E2E8F0",
-    "divider": "#E8EDF4",
-    "shadow": "#E5EAF2",
-    "eyebrow_bg": "#EEF2FF",
+    "border": "#CDD7E5",
+    "divider": "#D9E1EC",
+    "shadow": "#D2DBE8",
+    "eyebrow_bg": "#DEE6FC",
     "eyebrow_fg": "#3730A3",
     "eyebrow_border": "#C7D2FE",
     "primary": "#4F46E5",
@@ -578,8 +581,8 @@ class CMSApp(tk.Tk):
         screen_width = self.winfo_screenwidth()
         screen_height = self.winfo_screenheight()
         self._center_window(
-            max(560, screen_width - 64),
-            max(520, screen_height - 96),
+            max(560, min(screen_width - 48, int(screen_width * 0.9))),
+            max(520, min(screen_height - 80, int(screen_height * 0.9))),
         )
 
         self.active_view = "dashboard"
@@ -599,6 +602,7 @@ class CMSApp(tk.Tk):
         self._module_canvas: tk.Canvas | None = None
         self._module_scrollbar: ttk.Scrollbar | None = None
 
+        self._configure_styles()
         self._build_shell()
         self._build_dashboard()
         self.show_dashboard()
@@ -608,6 +612,17 @@ class CMSApp(tk.Tk):
         x = max((self.winfo_screenwidth() - width) // 2, 0)
         y = max((self.winfo_screenheight() - height) // 2, 0)
         self.geometry(f"{width}x{height}+{x}+{y}")
+
+    def _configure_styles(self) -> None:
+        style = ttk.Style(self)
+        style.configure(
+            "CMS.Vertical.TScrollbar",
+            background=COLORS["chip"],
+            troughcolor=COLORS["background"],
+            bordercolor=COLORS["background"],
+            arrowcolor=COLORS["muted"],
+            arrowsize=13,
+        )
 
     def _build_shell(self) -> None:
         self.columnconfigure(0, weight=1)
@@ -632,7 +647,7 @@ class CMSApp(tk.Tk):
             brand_text,
             text="College Management System",
             bg=COLORS["bar"],
-            fg=COLORS["text"],
+            fg=COLORS["bar_text"],
             font=("Segoe UI", 12, "bold"),
             anchor="w",
         ).pack(anchor="w")
@@ -640,7 +655,7 @@ class CMSApp(tk.Tk):
             brand_text,
             text="Academic Operations Suite",
             bg=COLORS["bar"],
-            fg=COLORS["muted"],
+            fg=COLORS["bar_muted"],
             font=("Segoe UI", 9),
             anchor="w",
         ).pack(anchor="w")
@@ -654,14 +669,14 @@ class CMSApp(tk.Tk):
 
         tk.Frame(self, bg=COLORS["border"], height=1).grid(row=3, column=0, sticky="ew")
 
-        self.statusbar = tk.Frame(self, bg=COLORS["bar"], padx=36, pady=8)
+        self.statusbar = tk.Frame(self, bg=COLORS["statusbar"], padx=36, pady=8)
         self.statusbar.grid(row=4, column=0, sticky="ew")
         self.statusbar.columnconfigure(1, weight=1)
 
         self.db_dot = tk.Label(
             self.statusbar,
             text="\u25cf",
-            bg=COLORS["bar"],
+            bg=COLORS["statusbar"],
             fg="#94A3B8",
             font=("Segoe UI", 9),
         )
@@ -670,7 +685,7 @@ class CMSApp(tk.Tk):
         self.db_status_label = tk.Label(
             self.statusbar,
             text="SQLite: Checking...",
-            bg=COLORS["bar"],
+            bg=COLORS["statusbar"],
             fg=COLORS["muted"],
             font=("Segoe UI", 9),
             anchor="w",
@@ -681,9 +696,9 @@ class CMSApp(tk.Tk):
             self.statusbar,
             text="Reconnect",
             command=self.refresh_db_status,
-            bg=COLORS["bar"],
+            bg=COLORS["statusbar"],
             fg=COLORS["primary"],
-            hover_bg=COLORS["chip"],
+            hover_bg="#D6DFEA",
         )
         self.db_retry_btn.grid(row=0, column=2, padx=(12, 0))
 
@@ -702,6 +717,7 @@ class CMSApp(tk.Tk):
             self.dashboard,
             orient="vertical",
             command=canvas.yview,
+            style="CMS.Vertical.TScrollbar",
         )
         canvas.configure(yscrollcommand=self.scrollbar.set)
         canvas.grid(row=0, column=0, sticky="nsew")
@@ -944,7 +960,12 @@ class CMSApp(tk.Tk):
             highlightthickness=0,
             bd=0,
         )
-        scrollbar = ttk.Scrollbar(page, orient="vertical", command=canvas.yview)
+        scrollbar = ttk.Scrollbar(
+            page,
+            orient="vertical",
+            command=canvas.yview,
+            style="CMS.Vertical.TScrollbar",
+        )
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.grid(row=0, column=0, sticky="nsew")
         self._module_canvas = canvas
