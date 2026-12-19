@@ -1,6 +1,6 @@
 # College Management System (CMS)
 
-Desktop app built with Python (`tkinter`), PostgreSQL (`psycopg`), and packaged with PyInstaller.
+Desktop app built with Python (`tkinter`), SQLite (built into Python, no server needed), and packaged with PyInstaller.
 
 ## What's included
 
@@ -8,7 +8,7 @@ The dashboard currently has two modules:
 
 | Module | What it does |
 | --- | --- |
-| **Time Table Generator** | Builds conflict-free weekly class timetables from subjects, teachers and period timings. Saved in PostgreSQL. |
+| **Time Table Generator** | Builds conflict-free weekly class timetables from subjects, teachers and period timings. Saved in a local SQLite file. |
 | **Exam Paper Generator** | Generates a 40-mark mid-term question paper (Easy, Medium or Hard) from topics or lesson PDFs, with optional local Ollama AI. |
 
 Other college features, such as student records or attendance, are not part of this project yet.
@@ -18,25 +18,24 @@ Other college features, such as student records or attendance, are not part of t
 ```powershell
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
-Copy-Item .env.example .env
 .venv\Scripts\python main.py
 ```
 
-Edit `.env` with your PostgreSQL connection details (`DB_URL`, `DB_USER`, `DB_PASSWORD`). When running `dist\CMS.exe`, place `.env` in the same folder as `CMS.exe` (or set those environment variables).
+No database setup is needed: the app creates `cms.db` next to `main.py` (or next to `CMS.exe`) on first start. To store it somewhere else, copy `.env.example` to `.env` and set `DB_PATH` (a relative path is resolved against the app folder).
 
 `requirements.txt` holds only what the app needs to run. Tools for testing and building the `.exe` (pytest, PyInstaller) are in `requirements-dev.txt`.
 
-## Saving timetable data (PostgreSQL)
+## Saving timetable data (SQLite)
 
-When `.env` is set up and PostgreSQL is reachable, the Time Table Generator saves its data and restores it the next time the app starts:
+The Time Table Generator saves its data to the SQLite file and restores it the next time the app starts:
 
 - the setup (class, timings, subjects, teachers, rooms, fixed events), saved after every change;
 - the generated timetable that is on screen;
 - any saved draft or published schedules.
 
-The app creates two tables on first start, `cms_timetable_workspace` and `cms_timetable_schedules`, so there is nothing to run by hand. The data is stored as JSONB documents. Saving happens on a background thread, so the window never waits on the database.
+The app creates two tables on first start, `cms_timetable_workspace` and `cms_timetable_schedules`, so there is nothing to run by hand. The data is stored as JSON text. Saving happens on a background thread, so the window never waits on the database. To back up or move your data, copy `cms.db`.
 
-If PostgreSQL is not configured or cannot be reached at startup, the app still opens and works from memory, but nothing is saved. The reason is written to `cms.log` next to the app (`main.py`, or `CMS.exe`), together with any save errors. The status bar at the bottom shows whether the database connection is working.
+If the database file cannot be opened at startup, the app still opens and works from memory, but nothing is saved. The reason is written to `cms.log` next to the app (`main.py`, or `CMS.exe`), together with any save errors. The status bar at the bottom shows whether the database connection is working.
 
 The Exam Paper Generator does not use the database. Papers are exported as text files.
 

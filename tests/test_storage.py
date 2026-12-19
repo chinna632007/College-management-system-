@@ -1,4 +1,4 @@
-"""Tests for timetable persistence that do not need a real PostgreSQL server."""
+"""Tests for timetable persistence that do not need a real database."""
 
 import json
 from datetime import time
@@ -15,7 +15,7 @@ from cms_timetable.storage import (
 
 
 class FakeStore:
-    """In-memory stand-in for PostgresTimetableStore."""
+    """In-memory stand-in for SQLiteTimetableStore."""
 
     def __init__(self) -> None:
         self.dataset = None
