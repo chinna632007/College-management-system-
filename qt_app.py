@@ -913,7 +913,7 @@ def apply_theme(app: QApplication):
         QProgressBar::chunk { background: #536CF0; border-radius: 6px; }
         QStatusBar { color: #75839A; background: #FFFFFF; border-top: 1px solid #E6EAF1; }
         QMessageBox { background: #FFFFFF; }
-    """))
+    """)
 
 
 def main():
