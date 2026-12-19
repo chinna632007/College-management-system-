@@ -617,14 +617,105 @@ class CMSApp(tk.Tk):
         self.geometry(f"{width}x{height}+{x}+{y}")
 
     def _configure_styles(self) -> None:
+        """Apply one consistent, modern widget theme across every module."""
         style = ttk.Style(self)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+
+        style.configure(
+            "TButton",
+            background="#EEF2FF",
+            foreground=COLORS["text"],
+            font=("Segoe UI", 9, "bold"),
+            borderwidth=0,
+            relief="flat",
+            focusthickness=0,
+            padding=(14, 9),
+        )
+        style.map(
+            "TButton",
+            background=[("pressed", "#DCE4FF"), ("active", "#E0E7FF"), ("disabled", "#F1F5F9")],
+            foreground=[("disabled", "#94A3B8")],
+            relief=[("pressed", "flat"), ("!pressed", "flat")],
+        )
+        style.configure(
+            "TEntry",
+            fieldbackground="#FFFFFF",
+            foreground=COLORS["text"],
+            bordercolor=COLORS["border"],
+            lightcolor=COLORS["border"],
+            darkcolor=COLORS["border"],
+            padding=(10, 8),
+            font=("Segoe UI", 9),
+        )
+        style.configure(
+            "TCombobox",
+            fieldbackground="#FFFFFF",
+            background="#FFFFFF",
+            foreground=COLORS["text"],
+            bordercolor=COLORS["border"],
+            lightcolor=COLORS["border"],
+            darkcolor=COLORS["border"],
+            padding=(9, 7),
+            arrowsize=14,
+            font=("Segoe UI", 9),
+        )
+        style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", "#FFFFFF"), ("disabled", "#F1F5F9")],
+            background=[("readonly", "#FFFFFF"), ("active", "#F8FAFC")],
+            selectbackground=[("readonly", "#FFFFFF")],
+            selectforeground=[("readonly", COLORS["text"])],
+        )
+        style.configure(
+            "TSpinbox",
+            fieldbackground="#FFFFFF",
+            foreground=COLORS["text"],
+            bordercolor=COLORS["border"],
+            padding=(9, 7),
+            font=("Segoe UI", 9),
+        )
+        style.configure(
+            "Treeview",
+            background="#FFFFFF",
+            fieldbackground="#FFFFFF",
+            foreground=COLORS["text"],
+            rowheight=34,
+            borderwidth=0,
+            font=("Segoe UI", 9),
+        )
+        style.configure(
+            "Treeview.Heading",
+            background="#F1F5F9",
+            foreground=COLORS["text"],
+            font=("Segoe UI", 9, "bold"),
+            relief="flat",
+            padding=(11, 10),
+        )
+        style.map(
+            "Treeview",
+            background=[("selected", "#E0E7FF")],
+            foreground=[("selected", "#1E293B")],
+        )
         style.configure(
             "CMS.Vertical.TScrollbar",
-            background=COLORS["chip"],
+            background="#CBD5E1",
             troughcolor=COLORS["background"],
             bordercolor=COLORS["background"],
-            arrowcolor=COLORS["muted"],
-            arrowsize=13,
+            arrowcolor="#475569",
+            arrowsize=14,
+            width=13,
+        )
+        style.configure(
+            "CMS.Horizontal.TScrollbar",
+            background="#CBD5E1",
+            troughcolor=COLORS["background"],
+            bordercolor=COLORS["background"],
+            arrowcolor="#475569",
+            arrowsize=14,
+            width=13,
         )
 
     def _build_shell(self) -> None:
@@ -818,10 +909,11 @@ class CMSApp(tk.Tk):
 
         if self.active_view == "dashboard":
             canvas = self.dashboard_canvas
-        elif self.active_view != "timetable":
-            canvas = self._module_canvas
+        elif self.active_view == "timetable":
+            workspace = self.timetable_workspace
+            return workspace._on_page_mousewheel(event) if workspace is not None else None
         else:
-            return None
+            canvas = self._module_canvas
 
         if canvas is None:
             return None

@@ -73,6 +73,26 @@ class TestCMSApp(unittest.TestCase):
         self.assertIsNotNone(self.app.timetable_workspace)
         self.assertEqual(len(self.app.timetable_workspace.current_sessions), len(result.sessions))
 
+    def test_timetable_pages_support_scrollbars_and_mousewheel(self) -> None:
+        self.app.open_module("timetable")
+        self.app.update_idletasks()
+        workspace = self.app.timetable_workspace
+        self.assertIsNotNone(workspace)
+        self.assertEqual(
+            set(workspace.page_canvases),
+            {"subjects", "staff", "timings", "designer"},
+        )
+        self.assertEqual(set(workspace.page_views), set(workspace.page_canvases))
+
+        event = SimpleNamespace(widget=self.app, delta=-120, num=None)
+        canvas = workspace.page_canvases["subjects"]
+        with (
+            patch.object(canvas, "yview", return_value=(0.2, 0.8)),
+            patch.object(canvas, "yview_scroll") as page_scroll,
+        ):
+            self.assertEqual(workspace._on_page_mousewheel(event), "break")
+            page_scroll.assert_called_once_with(1, "units")
+
     def test_question_paper_card_opens_generator(self) -> None:
         self.app.open_module("question_paper")
         self.app.update_idletasks()
