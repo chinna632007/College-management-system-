@@ -9,7 +9,7 @@ from datetime import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal
-from PySide6.QtGui import QAction, QFont
+from PySide6.QtGui import QAction, QFont, QColor
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame,
     QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
@@ -68,7 +68,7 @@ def card(parent: QWidget, title: str | None = None) -> tuple[QFrame, QVBoxLayout
     shadow = QGraphicsDropShadowEffect(panel)
     shadow.setBlurRadius(24)
     shadow.setOffset(0, 5)
-    shadow.setColor(Qt.black)
+    shadow.setColor(QColor(20, 35, 60, 32))
     panel.setGraphicsEffect(shadow)
     layout = QVBoxLayout(panel)
     layout.setContentsMargins(22, 20, 22, 20)
