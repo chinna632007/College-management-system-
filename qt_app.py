@@ -205,6 +205,7 @@ class TimetablePage(QWidget):
         self.service = service
         self.current_sessions = service.load_current_timetable()
         self.pool = QThreadPool.globalInstance()
+        self._active_worker = None
         root = QVBoxLayout(self)
         root.setContentsMargins(34, 28, 34, 32)
         root.setSpacing(18)
@@ -486,11 +487,13 @@ class TimetablePage(QWidget):
         self.generate_btn.setEnabled(False)
         self.banner.setText("Generating timetable in the background…")
         worker = FunctionWorker(lambda: self.service.generate_draft(ds))
+        self._active_worker = worker
         worker.signals.finished.connect(self._generation_done)
         worker.signals.failed.connect(self._generation_failed)
         self.pool.start(worker)
 
     def _generation_done(self, result):
+        self._active_worker = None
         self.generate_btn.setEnabled(True)
         if result.status != "success":
             details = "\n".join(issue.message for issue in result.issues) or "\n".join(result.suggestions)
@@ -504,6 +507,7 @@ class TimetablePage(QWidget):
         self.tabs.setCurrentWidget(self.schedule_tab)
 
     def _generation_failed(self, message):
+        self._active_worker = None
         self.generate_btn.setEnabled(True)
         QMessageBox.critical(self, "Generation failed", message)
         self.banner.setText("Generation failed.")
@@ -556,6 +560,7 @@ class QuestionPaperPage(QWidget):
         super().__init__(parent)
         self.pdf_paths: tuple[str, ...] = ()
         self.pool = QThreadPool.globalInstance()
+        self._active_worker = None
         root = QVBoxLayout(self)
         root.setContentsMargins(34, 28, 34, 32)
         root.setSpacing(18)
@@ -644,16 +649,19 @@ class QuestionPaperPage(QWidget):
         self.generate_btn.setEnabled(False)
         self.generate_btn.setText("Generating…")
         worker = FunctionWorker(lambda: produce_paper(values, raw_topics, self.pdf_paths, include_programming, use_ollama))
+        self._active_worker = worker
         worker.signals.finished.connect(self._generated)
         worker.signals.failed.connect(self._failed)
         self.pool.start(worker)
 
     def _generated(self, paper):
+        self._active_worker = None
         self.generate_btn.setEnabled(True)
         self.generate_btn.setText("Generate question paper")
         self.preview.setPlainText(paper)
 
     def _failed(self, message):
+        self._active_worker = None
         self.generate_btn.setEnabled(True)
         self.generate_btn.setText("Generate question paper")
         QMessageBox.warning(self, "Could not generate paper", message)
