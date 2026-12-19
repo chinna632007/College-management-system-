@@ -883,13 +883,13 @@ def apply_theme(app: QApplication):
         QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus { border: 1px solid #647CF4; background: #FFFFFF; }
         QComboBox::drop-down { border: 0; width: 28px; }
         QComboBox QAbstractItemView { background: #FFFFFF; color: #202B3C; border: 1px solid #DCE3ED; selection-background-color: #EEF1FF; selection-color: #263B9A; }
-        QPushButton { color: #40516A; background: #FFFFFF; border: 1px solid #DCE3ED; border-radius: 9px; padding: 10px 16px; font-weight: 700; }
-        QPushButton:hover { background: #F1F4FA; border-color: #C9D3E2; }
-        QPushButton:pressed { background: #E8EDF6; }
-        QPushButton[primary="true"] { color: white; background: #536CF0; border: 1px solid #536CF0; }
-        QPushButton[primary="true"]:hover { background: #4059DB; border-color: #4059DB; }
-        QPushButton[primary="true"]:pressed { background: #354CC4; }
-        QPushButton:disabled { color: #A7B1C0; background: #F0F2F5; border-color: #E6EAF0; }
+        QPushButton { color: #26364D; background-color: #FFFFFF; border: 1px solid #DCE3ED; border-radius: 9px; padding: 10px 16px; font-weight: 700; }
+        QPushButton:hover { color: #1F2E45; background-color: #F1F4FA; border-color: #C9D3E2; }
+        QPushButton:pressed { color: #1F2E45; background-color: #E8EDF6; }
+        QPushButton[primary="true"] { color: #FFFFFF; background-color: #536CF0; border: 1px solid #536CF0; }
+        QPushButton[primary="true"]:hover { color: #FFFFFF; background-color: #4059DB; border-color: #4059DB; }
+        QPushButton[primary="true"]:pressed { color: #FFFFFF; background-color: #354CC4; }
+        QPushButton:disabled { color: #8995A6; background-color: #F0F2F5; border-color: #E6EAF0; }
         QTabWidget::pane { background: transparent; border: 0; top: -1px; }
         QTabBar::tab { color: #78869B; background: transparent; padding: 13px 20px; border-bottom: 2px solid transparent; font-weight: 700; }
         QTabBar::tab:hover { color: #4059DB; background: #EEF1FA; }
