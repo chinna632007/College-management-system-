@@ -2,6 +2,8 @@
 
 import tkinter as tk
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from cms_timetable.ui import TimetableWorkspace
 from main import CMSApp, MODULES
@@ -88,6 +90,23 @@ class TestCMSApp(unittest.TestCase):
         self.app.show_dashboard()
         self.app.update_idletasks()
         self.assertIsNone(self.app._module_canvas)
+
+    def test_mousewheel_scrolls_dashboard_and_module_canvases(self) -> None:
+        event = SimpleNamespace(widget=self.app, delta=-120, num=None)
+        with (
+            patch.object(self.app.dashboard_canvas, "yview", return_value=(0.2, 0.8)),
+            patch.object(self.app.dashboard_canvas, "yview_scroll") as dashboard_scroll,
+        ):
+            self.assertEqual(self.app._on_mousewheel(event), "break")
+            dashboard_scroll.assert_called_once_with(1, "units")
+
+        self.app.open_module("question_paper")
+        with (
+            patch.object(self.app._module_canvas, "yview", return_value=(0.2, 0.8)),
+            patch.object(self.app._module_canvas, "yview_scroll") as module_scroll,
+        ):
+            self.assertEqual(self.app._on_mousewheel(event), "break")
+            module_scroll.assert_called_once_with(1, "units")
 
     def test_grid_reflows_on_narrow_width(self) -> None:
         self.app._reflow_cards(700)

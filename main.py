@@ -10,7 +10,6 @@ import sys
 import threading
 import tkinter as tk
 from tkinter import font as tkfont
-from tkinter import ttk
 
 from cms_timetable.models import ScheduledSession
 from cms_timetable.service import TimetableService
@@ -600,9 +599,7 @@ class CMSApp(tk.Tk):
         self.timetable_workspace: TimetableWorkspace | None = None
         self.question_paper_generator: QuestionPaperGenerator | None = None
         self._module_canvas: tk.Canvas | None = None
-        self._module_scrollbar: ttk.Scrollbar | None = None
 
-        self._configure_styles()
         self._build_shell()
         self._build_dashboard()
         self.show_dashboard()
@@ -612,17 +609,6 @@ class CMSApp(tk.Tk):
         x = max((self.winfo_screenwidth() - width) // 2, 0)
         y = max((self.winfo_screenheight() - height) // 2, 0)
         self.geometry(f"{width}x{height}+{x}+{y}")
-
-    def _configure_styles(self) -> None:
-        style = ttk.Style(self)
-        style.configure(
-            "CMS.Vertical.TScrollbar",
-            background=COLORS["chip"],
-            troughcolor=COLORS["background"],
-            bordercolor=COLORS["background"],
-            arrowcolor=COLORS["muted"],
-            arrowsize=13,
-        )
 
     def _build_shell(self) -> None:
         self.columnconfigure(0, weight=1)
@@ -713,13 +699,6 @@ class CMSApp(tk.Tk):
             highlightthickness=0,
             bd=0,
         )
-        self.scrollbar = ttk.Scrollbar(
-            self.dashboard,
-            orient="vertical",
-            command=canvas.yview,
-            style="CMS.Vertical.TScrollbar",
-        )
-        canvas.configure(yscrollcommand=self.scrollbar.set)
         canvas.grid(row=0, column=0, sticky="nsew")
 
         self.dashboard_canvas = canvas
@@ -739,6 +718,8 @@ class CMSApp(tk.Tk):
             "<MouseWheel>",
             self._on_mousewheel,
         )
+        canvas.bind_all("<Button-4>", self._on_mousewheel)
+        canvas.bind_all("<Button-5>", self._on_mousewheel)
 
         RoundedPill(
             body,
@@ -794,43 +775,46 @@ class CMSApp(tk.Tk):
         if not bbox:
             return
         self.dashboard_canvas.configure(scrollregion=bbox)
-        needs_scroll = (bbox[3] - bbox[1]) > (self.dashboard_canvas.winfo_height() + 4)
-        if needs_scroll and not self.scrollbar.winfo_ismapped():
-            self.scrollbar.grid(row=0, column=1, sticky="ns")
-        elif not needs_scroll and self.scrollbar.winfo_ismapped():
-            self.scrollbar.grid_forget()
 
     def _on_mousewheel(self, event) -> str | None:
         if event.widget.winfo_class() == "Text":
             return None
 
         if self.active_view == "dashboard":
-            canvas, scrollbar = self.dashboard_canvas, self.scrollbar
+            canvas = self.dashboard_canvas
         elif self.active_view != "timetable":
-            canvas, scrollbar = self._module_canvas, self._module_scrollbar
+            canvas = self._module_canvas
         else:
             return None
 
-        if canvas is None or scrollbar is None or not scrollbar.winfo_ismapped():
+        if canvas is None:
             return None
-        units = int(event.delta / 120)
+
+        if getattr(event, "num", None) == 4:
+            units = -1
+        elif getattr(event, "num", None) == 5:
+            units = 1
+        else:
+            delta = getattr(event, "delta", 0)
+            units = -int(delta / 120)
+            if not units and delta:
+                units = -1 if delta > 0 else 1
+
+        first, last = canvas.yview()
+        if units < 0 and first <= 0 or units > 0 and last >= 1:
+            return None
         if units:
-            canvas.yview_scroll(-units, "units")
+            canvas.yview_scroll(units, "units")
             return "break"
         return None
 
     def _update_module_scroll_region(self) -> None:
-        if self._module_canvas is None or self._module_scrollbar is None:
+        if self._module_canvas is None:
             return
         bbox = self._module_canvas.bbox("all")
         if not bbox:
             return
         self._module_canvas.configure(scrollregion=bbox)
-        needs_scroll = (bbox[3] - bbox[1]) > (self._module_canvas.winfo_height() + 4)
-        if needs_scroll and not self._module_scrollbar.winfo_ismapped():
-            self._module_scrollbar.grid(row=0, column=1, sticky="ns")
-        elif not needs_scroll and self._module_scrollbar.winfo_ismapped():
-            self._module_scrollbar.grid_forget()
 
     def _on_module_canvas_configure(self, event) -> None:
         if self._module_canvas is None:
@@ -891,7 +875,6 @@ class CMSApp(tk.Tk):
         self.timetable_workspace = None
         self.question_paper_generator = None
         self._module_canvas = None
-        self._module_scrollbar = None
         for child in self.content.winfo_children():
             if child is self.dashboard:
                 child.grid_forget()
@@ -960,16 +943,8 @@ class CMSApp(tk.Tk):
             highlightthickness=0,
             bd=0,
         )
-        scrollbar = ttk.Scrollbar(
-            page,
-            orient="vertical",
-            command=canvas.yview,
-            style="CMS.Vertical.TScrollbar",
-        )
-        canvas.configure(yscrollcommand=scrollbar.set)
         canvas.grid(row=0, column=0, sticky="nsew")
         self._module_canvas = canvas
-        self._module_scrollbar = scrollbar
 
         viewport = tk.Frame(canvas, bg=COLORS["background"], padx=30, pady=24)
         viewport.columnconfigure(0, weight=1)
