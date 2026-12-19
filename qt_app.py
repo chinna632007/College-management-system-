@@ -8,14 +8,24 @@ import threading
 from datetime import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal
-from PySide6.QtGui import QAction, QFont, QColor
+from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal, QSize
+from PySide6.QtGui import (
+    QAction,
+    QFont,
+    QColor,
+    QIcon,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame,
+    QApplication, QAbstractSpinBox, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame,
     QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
     QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QStackedWidget,
     QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
-    QHeaderView, QSizePolicy, QAbstractItemView, QProgressBar,
+    QHeaderView, QSizePolicy, QAbstractItemView, QProgressBar, QStyle,
+    QStyleOptionComboBox, QStyleOptionSpinBox,
     QGraphicsDropShadowEffect,
 )
 
@@ -27,27 +37,146 @@ from question_paper import produce_paper
 
 log = logging.getLogger(__name__)
 
-BG = "#F4F7FB"
+BG = "#EEF3F8"
 SURFACE = "#FFFFFF"
-INK = "#17243A"
-MUTED = "#718096"
-LINE = "#E5EAF2"
-NAV = "#111D32"
+INK = "#1D2B42"
+MUTED = "#66768B"
+LINE = "#D8E1EC"
+NAV = "#142239"
 NAV_MUTED = "#A9B7CC"
 BLUE = "#4263EB"
 BLUE_DARK = "#3152D8"
-GREEN = "#159A72"
-RED = "#D94B59"
+GREEN = "#0F9B76"
+RED = "#C74657"
 
 MODULES = [
-    ("dashboard", "Overview", "⌂"),
-    ("timetable", "Timetable", "▦"),
-    ("question_paper", "Exam papers", "▤"),
-    ("co_entry", "CO's entry", "◎"),
-    ("admission", "Admissions", "＋"),
-    ("semester_marks", "Semester marks", "▥"),
-    ("attendance", "Attendance", "◷"),
+    ("dashboard", "Overview", "home"),
+    ("timetable", "Timetable", "calendar"),
+    ("question_paper", "Exam papers", "document"),
+    ("co_entry", "CO's entry", "target"),
+    ("admission", "Admissions", "user-plus"),
+    ("semester_marks", "Semester marks", "chart"),
+    ("attendance", "Attendance", "calendar-check"),
 ]
+
+
+def make_icon(name: str, color: str, size: int = 22) -> QIcon:
+    """Draw a small, crisp line icon for buttons and navigation."""
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(QPen(QColor(color), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    painter.setBrush(Qt.NoBrush)
+
+    if name == "home":
+        path = QPainterPath()
+        path.moveTo(3, 11)
+        path.lineTo(12, 4)
+        path.lineTo(21, 11)
+        path.lineTo(18, 11)
+        path.lineTo(18, 20)
+        path.lineTo(13.5, 20)
+        path.lineTo(13.5, 14)
+        path.lineTo(10.5, 14)
+        path.lineTo(10.5, 20)
+        path.lineTo(6, 20)
+        path.lineTo(6, 11)
+        path.closeSubpath()
+        painter.drawPath(path)
+    elif name in {"calendar", "calendar-check"}:
+        painter.drawRoundedRect(4, 5, 16, 15, 3, 3)
+        painter.drawLine(4, 9, 20, 9)
+        painter.drawLine(8, 3, 8, 7)
+        painter.drawLine(16, 3, 16, 7)
+        if name == "calendar-check":
+            painter.drawLine(8, 14, 10.5, 16.5)
+            painter.drawLine(10.5, 16.5, 16, 11.5)
+        else:
+            painter.drawLine(8, 12, 8, 13)
+            painter.drawLine(12, 12, 12, 13)
+            painter.drawLine(16, 12, 16, 13)
+            painter.drawLine(8, 16, 8, 17)
+            painter.drawLine(12, 16, 12, 17)
+    elif name in {"document", "pdf", "export"}:
+        path = QPainterPath()
+        path.moveTo(6, 3)
+        path.lineTo(14, 3)
+        path.lineTo(19, 8)
+        path.lineTo(19, 20)
+        path.lineTo(6, 20)
+        path.closeSubpath()
+        painter.drawPath(path)
+        painter.drawLine(14, 3, 14, 8)
+        painter.drawLine(14, 8, 19, 8)
+        if name == "export":
+            painter.drawLine(9, 15, 9, 10)
+            painter.drawLine(6.5, 12.5, 9, 10)
+            painter.drawLine(9, 10, 11.5, 12.5)
+        elif name == "pdf":
+            painter.drawLine(8, 12, 16, 12)
+            painter.drawLine(8, 15, 14, 15)
+    elif name == "target":
+        painter.drawEllipse(4, 4, 16, 16)
+        painter.drawEllipse(8, 8, 8, 8)
+        painter.drawEllipse(11, 11, 2, 2)
+    elif name == "user-plus":
+        painter.drawEllipse(5, 4, 8, 8)
+        path = QPainterPath()
+        path.moveTo(3, 20)
+        path.cubicTo(3, 15, 7, 13, 10, 13)
+        path.cubicTo(12, 13, 14, 14, 15, 16)
+        painter.drawPath(path)
+        painter.drawLine(18, 12, 18, 20)
+        painter.drawLine(14, 16, 22, 16)
+    elif name == "chart":
+        painter.drawLine(4, 20, 20, 20)
+        painter.drawLine(5, 18, 5, 13)
+        painter.drawLine(10, 18, 10, 8)
+        painter.drawLine(15, 18, 15, 11)
+        painter.drawLine(20, 18, 20, 4)
+    elif name == "plus":
+        painter.drawLine(12, 5, 12, 19)
+        painter.drawLine(5, 12, 19, 12)
+    elif name == "trash":
+        painter.drawLine(5, 7, 19, 7)
+        painter.drawLine(9, 4, 15, 4)
+        painter.drawRoundedRect(7, 8, 10, 12, 2, 2)
+        painter.drawLine(10, 11, 10, 17)
+        painter.drawLine(14, 11, 14, 17)
+    elif name == "check":
+        painter.drawLine(4, 12, 10, 18)
+        painter.drawLine(10, 18, 20, 6)
+    elif name == "arrow-right":
+        painter.drawLine(4, 12, 19, 12)
+        painter.drawLine(13, 6, 19, 12)
+        painter.drawLine(19, 12, 13, 18)
+    elif name == "refresh":
+        painter.drawArc(4, 4, 16, 16, 35 * 16, 295 * 16)
+        painter.drawLine(17, 4, 20, 4)
+        painter.drawLine(20, 4, 20, 8)
+    elif name == "sparkle":
+        painter.drawLine(12, 3, 12, 15)
+        painter.drawLine(6, 9, 18, 9)
+        painter.drawLine(17, 15, 17, 21)
+        painter.drawLine(14, 18, 20, 18)
+    elif name == "book":
+        painter.drawRoundedRect(3, 4, 18, 16, 2, 2)
+        painter.drawLine(12, 5, 12, 19)
+        painter.drawLine(6, 8, 10, 8)
+        painter.drawLine(14, 8, 18, 8)
+        painter.drawLine(6, 12, 10, 12)
+        painter.drawLine(14, 12, 18, 12)
+    elif name == "clock":
+        painter.drawEllipse(4, 4, 16, 16)
+        painter.drawLine(12, 7, 12, 12)
+        painter.drawLine(12, 12, 16, 14)
+    else:
+        painter.end()
+        raise ValueError(f"Unknown icon name: {name}")
+
+    painter.end()
+    return QIcon(pixmap)
 
 
 def build_timetable_service() -> TimetableService:
@@ -95,16 +224,82 @@ def heading(title: str, subtitle: str) -> QWidget:
     return w
 
 
-def make_button(label: str, primary: bool = False) -> QPushButton:
+def make_button(
+    label: str,
+    primary: bool = False,
+    icon_name: str | None = None,
+) -> QPushButton:
     b = QPushButton(label)
     b.setObjectName("ActionButton")
     b.setAccessibleName(label)
     b.setToolTip(label)
     b.setCursor(Qt.PointingHandCursor)
     b.setProperty("primary", primary)
+    if icon_name:
+        icon_color = "#FFFFFF" if primary else "#147D73"
+        b.setIcon(make_icon(icon_name, icon_color))
+        b.setIconSize(QSize(18, 18))
     b.setMinimumHeight(42)
     b.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
     return b
+
+
+class SymbolSpinBox(QSpinBox):
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        option = QStyleOptionSpinBox()
+        self.initStyleOption(option)
+        style = self.style()
+        up_rect = style.subControlRect(
+            QStyle.ComplexControl.CC_SpinBox,
+            option,
+            QStyle.SubControl.SC_SpinBoxUp,
+            self,
+        )
+        down_rect = style.subControlRect(
+            QStyle.ComplexControl.CC_SpinBox,
+            option,
+            QStyle.SubControl.SC_SpinBoxDown,
+            self,
+        )
+        color = "#176B72" if self.isEnabled() else "#9AA7B7"
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(QColor(color), 1.8, Qt.SolidLine, Qt.RoundCap))
+        for rect, add_vertical in ((up_rect, True), (down_rect, False)):
+            center = rect.center()
+            painter.drawLine(center.x() - 3, center.y(), center.x() + 3, center.y())
+            if add_vertical:
+                painter.drawLine(center.x(), center.y() - 3, center.x(), center.y() + 3)
+        painter.end()
+
+
+class SymbolComboBox(QComboBox):
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        arrow_rect = self.style().subControlRect(
+            QStyle.ComplexControl.CC_ComboBox,
+            option,
+            QStyle.SubControl.SC_ComboBoxArrow,
+            self,
+        )
+        center = arrow_rect.center()
+        color = "#176B72" if self.isEnabled() else "#9AA7B7"
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(QColor(color), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.drawLine(center.x() - 4, center.y() - 2, center.x(), center.y() + 2)
+        painter.drawLine(center.x(), center.y() + 2, center.x() + 4, center.y() - 2)
+        painter.end()
+
+
+def make_spinbox() -> QSpinBox:
+    spinbox = SymbolSpinBox()
+    spinbox.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.PlusMinus)
+    spinbox.setMinimumHeight(42)
+    return spinbox
 
 
 class WorkerSignals(QObject):
@@ -239,7 +434,11 @@ class DashboardPage(QWidget):
             bottom.addWidget(state)
             bottom.addStretch()
             box.addLayout(bottom)
-            open_btn = make_button("Open workspace  →" if available else "Not available", available)
+            open_btn = make_button(
+                "Open workspace" if available else "Not available",
+                available,
+                "arrow-right" if available else None,
+            )
             open_btn.setEnabled(available)
             if available:
                 open_btn.clicked.connect(lambda checked=False, k=key: self.navigate.emit(k))
@@ -272,15 +471,27 @@ class TimetablePage(QWidget):
         self.staff_tab = QWidget()
         self.setup_tab = QWidget()
         self.schedule_tab = QWidget()
-        self.tabs.addTab(self.subject_tab, "Subjects")
-        self.tabs.addTab(self.staff_tab, "Faculty")
-        self.tabs.addTab(self.setup_tab, "Class & timings")
-        self.tabs.addTab(self.schedule_tab, "Schedule")
+        self.tabs.addTab(self.subject_tab, make_icon("book", "#73839A"), "Subjects")
+        self.tabs.addTab(self.staff_tab, make_icon("user-plus", "#73839A"), "Faculty")
+        self.tabs.addTab(self.setup_tab, make_icon("clock", "#73839A"), "Class & timings")
+        self.tabs.addTab(
+            self.schedule_tab,
+            make_icon("calendar-check", "#73839A"),
+            "Schedule",
+        )
+        self.tabs.currentChanged.connect(self._update_tab_icons)
         self._build_subjects()
         self._build_staff()
         self._build_setup()
         self._build_schedule()
+        self._update_tab_icons(self.tabs.currentIndex())
         self.refresh()
+
+    def _update_tab_icons(self, active_index: int) -> None:
+        icons = ("book", "user-plus", "clock", "calendar-check")
+        for index, name in enumerate(icons):
+            color = "#0F766E" if index == active_index else "#73839A"
+            self.tabs.setTabIcon(index, make_icon(name, color))
 
     def _table(self, headers):
         t = QTableWidget(0, len(headers))
@@ -300,11 +511,11 @@ class TimetablePage(QWidget):
         row = QGridLayout()
         self.subject_code = QLineEdit()
         self.subject_name = QLineEdit()
-        self.subject_periods = QSpinBox()
+        self.subject_periods = make_spinbox()
         self.subject_periods.setRange(1, 40)
-        self.subject_length = QSpinBox()
+        self.subject_length = make_spinbox()
         self.subject_length.setRange(1, 6)
-        self.subject_room = QComboBox()
+        self.subject_room = SymbolComboBox()
         self.subject_room.addItems(["lecture", "lab"])
         for i, (label, widget) in enumerate((
             ("Code", self.subject_code), ("Subject name", self.subject_name),
@@ -319,9 +530,9 @@ class TimetablePage(QWidget):
             row.addLayout(cell, 0, i)
         form.addLayout(row)
         actions = QHBoxLayout()
-        add = make_button("Save subject", True)
+        add = make_button("Add subject", True, "plus")
         add.clicked.connect(self.add_subject)
-        delete = make_button("Delete selected")
+        delete = make_button("Delete selected", icon_name="trash")
         delete.clicked.connect(self.delete_subject)
         actions.addWidget(add)
         actions.addWidget(delete)
@@ -339,7 +550,7 @@ class TimetablePage(QWidget):
         self.staff_id = QLineEdit()
         self.staff_name = QLineEdit()
         self.staff_email = QLineEdit()
-        self.staff_max = QSpinBox()
+        self.staff_max = make_spinbox()
         self.staff_max.setRange(1, 12)
         self.staff_max.setValue(6)
         for i, (label, widget) in enumerate((
@@ -354,9 +565,9 @@ class TimetablePage(QWidget):
             row.addLayout(cell, 0, i)
         form.addLayout(row)
         actions = QHBoxLayout()
-        save = make_button("Save faculty", True)
+        save = make_button("Add faculty", True, "plus")
         save.clicked.connect(self.add_staff)
-        remove = make_button("Delete selected")
+        remove = make_button("Delete selected", icon_name="trash")
         remove.clicked.connect(self.delete_staff)
         actions.addWidget(save)
         actions.addWidget(remove)
@@ -376,10 +587,10 @@ class TimetablePage(QWidget):
         self.class_name = QLineEdit("CME - 5th Sem")
         self.academic_year = QLineEdit("")
         self.days = QLineEdit("Monday, Tuesday, Wednesday, Thursday, Friday")
-        self.periods = QSpinBox()
+        self.periods = make_spinbox()
         self.periods.setRange(1, 12)
         self.periods.setValue(7)
-        self.break_after = QSpinBox()
+        self.break_after = make_spinbox()
         self.break_after.setRange(0, 11)
         self.break_after.setValue(4)
         fields = [
@@ -397,11 +608,11 @@ class TimetablePage(QWidget):
             grid.addLayout(cell, i // 2, i % 2)
         form.addLayout(grid)
         actions = QHBoxLayout()
-        save = make_button("Apply class setup", True)
+        save = make_button("Apply class setup", True, "check")
         save.clicked.connect(self.apply_setup)
-        sample = make_button("Restore sample data")
+        sample = make_button("Restore sample data", icon_name="refresh")
         sample.clicked.connect(self.restore_sample)
-        clear = make_button("Clear setup")
+        clear = make_button("Clear setup", icon_name="trash")
         clear.clicked.connect(self.clear_setup)
         actions.addWidget(save)
         actions.addWidget(sample)
@@ -420,9 +631,9 @@ class TimetablePage(QWidget):
         intro.setWordWrap(True)
         box.addWidget(intro)
         actions = QHBoxLayout()
-        self.generate_btn = make_button("Generate schedule", True)
+        self.generate_btn = make_button("Generate schedule", True, "sparkle")
         self.generate_btn.clicked.connect(self.generate)
-        self.export_btn = make_button("Export HTML")
+        self.export_btn = make_button("Export HTML", icon_name="export")
         self.export_btn.clicked.connect(self.export_html)
         actions.addWidget(self.generate_btn)
         actions.addWidget(self.export_btn)
@@ -627,14 +838,14 @@ class QuestionPaperPage(QWidget):
         self.subject = QLineEdit()
         self.course = QLineEdit()
         self.duration = QLineEdit("2 Hours")
-        self.difficulty = QComboBox()
+        self.difficulty = SymbolComboBox()
         self.difficulty.addItems(["Easy", "Medium", "Hard"])
         self.topics = QPlainTextEdit()
         self.topics.setPlaceholderText("Enter one topic per line, or separate topics with commas…")
         self.topics.setMinimumHeight(115)
         self.pdf_label = QLabel("No lesson PDFs selected")
         self.pdf_label.setObjectName("Muted")
-        pick = make_button("Choose lesson PDFs")
+        pick = make_button("Choose lesson PDFs", icon_name="pdf")
         pick.clicked.connect(self.choose_pdfs)
         self.programming = QCheckBox("Include programming questions")
         self.language = QLineEdit("Python")
@@ -666,7 +877,7 @@ class QuestionPaperPage(QWidget):
             lab.setObjectName("FieldLabel")
             form.addWidget(lab)
             form.addWidget(widget)
-        self.generate_btn = make_button("Generate question paper", True)
+        self.generate_btn = make_button("Generate question paper", True, "sparkle")
         self.generate_btn.clicked.connect(self.generate)
         form.addWidget(self.generate_btn)
         form.addStretch()
@@ -678,7 +889,7 @@ class QuestionPaperPage(QWidget):
         self.preview.setLineWrapMode(QPlainTextEdit.NoWrap)
         preview.addWidget(self.preview, 1)
         actions = QHBoxLayout()
-        self.export_btn = make_button("Export as text")
+        self.export_btn = make_button("Export as text", icon_name="export")
         self.export_btn.clicked.connect(self.export)
         actions.addStretch()
         actions.addWidget(self.export_btn)
@@ -799,17 +1010,21 @@ class CMSWindow(QMainWindow):
         section.setObjectName("NavSection")
         side.addWidget(section)
         self.nav_buttons = {}
-        for key, label, glyph in MODULES:
-            btn = QPushButton(f"{glyph}    {label}")
+        self.nav_icon_names = {}
+        for key, label, icon_name in MODULES:
+            btn = QPushButton(label)
             btn.setObjectName("NavButton")
             btn.setAccessibleName(label)
             btn.setToolTip(label)
+            btn.setIcon(make_icon(icon_name, NAV_MUTED))
+            btn.setIconSize(QSize(20, 20))
             btn.setMinimumHeight(46)
             btn.setCheckable(True)
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda checked=False, k=key: self.navigate(k))
             side.addWidget(btn)
             self.nav_buttons[key] = btn
+            self.nav_icon_names[key] = icon_name
 
         side.addStretch()
         db_caption = QLabel("SYSTEM STATUS")
@@ -862,7 +1077,6 @@ class CMSWindow(QMainWindow):
             scroll.setObjectName("PageScrollArea")
             scroll.setWidgetResizable(True)
             scroll.viewport().setAutoFillBackground(True)
-            scroll.viewport().setStyleSheet("background-color: #0B1220;")
             scroll.setFrameShape(QFrame.NoFrame)
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
             scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
@@ -875,7 +1089,14 @@ class CMSWindow(QMainWindow):
         index = list(self.pages).index(key)
         self.stack.setCurrentIndex(index)
         for item, btn in self.nav_buttons.items():
-            btn.setChecked(item == key)
+            selected = item == key
+            btn.setChecked(selected)
+            btn.setIcon(
+                make_icon(
+                    self.nav_icon_names[item],
+                    "#55E0CB" if selected else NAV_MUTED,
+                )
+            )
         self.clock_label.setText(dict((k, label.upper()) for k, label, _ in MODULES).get(key, "WORKSPACE"))
         self.breadcrumb.setText("CAMPUS  /  " + dict((k, label.upper()) for k, label, _ in MODULES).get(key, "WORKSPACE"))
         self.statusBar().showMessage("Ready", 2500)
@@ -908,95 +1129,92 @@ def apply_theme(app: QApplication):
     app.setFont(QFont("Segoe UI", 10))
     app.setStyleSheet("""
         * { font-family: "Segoe UI"; }
-        QWidget { color: #E5EDF5; font-size: 10pt; }
+        QWidget { color: #1D2B42; font-size: 10pt; }
         QMainWindow, #MainArea, QWidget#PageSurface, QScrollArea#PageScrollArea,
-        QScrollArea#PageScrollArea > QWidget > QWidget { background: #0B1220; }
-        QScrollArea { border: 0; background: #0B1220; }
-        QScrollArea::viewport { background: #0B1220; border: 0; }
-        #Sidebar { background: #080F1B; border-right: 1px solid #1C2B3C; }
-        #BrandMark { background: #20BFA9; color: #07151B; border-radius: 13px; font-size: 21pt; font-weight: 900; min-width: 46px; max-width: 46px; min-height: 46px; max-height: 46px; }
-        #BrandName { color: #F1F6FA; font-size: 12pt; font-weight: 850; letter-spacing: 1.2px; }
-        #BrandCaption { color: #6F8499; font-size: 7pt; font-weight: 800; letter-spacing: 1.1px; }
-        #NavSection { color: #61768B; font-size: 8pt; font-weight: 850; letter-spacing: 1.4px; padding: 0 10px 9px; }
-        QPushButton#NavButton { color: #9AABBC; background: transparent; border: 1px solid transparent; text-align: left; border-radius: 10px; padding: 12px 13px; font-size: 10pt; font-weight: 650; }
-        QPushButton#NavButton:hover { color: #F2F8FC; background: #142536; border-color: #20384B; }
-        QPushButton#NavButton:checked { color: #55E0CB; background: #12302F; border: 1px solid #1A514B; border-left: 3px solid #20BFA9; padding-left: 11px; }
-        #DbStatus { color: #A8BAC9; background: #101D2B; border: 1px solid #24394A; border-radius: 10px; padding: 12px; font-size: 8pt; }
-        #DbStatus[connected="true"] { color: #5CE0B8; }
-        #SidebarFooter { color: #607589; font-size: 8pt; padding: 10px 5px 0; }
-        #Topbar { background: #0E1927; border-bottom: 1px solid #1C2B3C; }
-        #Breadcrumb { color: #71869A; font-size: 8pt; font-weight: 850; letter-spacing: 1.2px; }
-        #TopbarHint { color: #55CDBB; font-size: 8pt; font-weight: 800; letter-spacing: 1px; }
-        #PageTitle { color: #F0F5F8; font-size: 25pt; font-weight: 850; letter-spacing: -0.6px; }
-        #PageSubtitle, #Muted { color: #91A4B6; }
-        #Eyebrow, #SectionHint { color: #6E879A; font-size: 8pt; font-weight: 850; letter-spacing: 1.4px; }
-        #SectionTitle { color: #EAF1F5; font-size: 14pt; font-weight: 800; }
-        #WelcomePanel { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #123C43, stop:0.58 #155A5A, stop:1 #1B7770); border: 1px solid #287D75; border-radius: 18px; }
-        #HeroEyebrow { color: #8BE6D9; font-size: 8pt; font-weight: 850; letter-spacing: 1.6px; }
-        #WelcomeTitle { color: #F4FFFD; font-size: 23pt; font-weight: 900; }
-        #WelcomeCopy { color: #C0E8E2; font-size: 10pt; }
-        #HeroMark { color: #8CE7D9; background: #0D4548; border: 1px solid #3B9990; border-radius: 22px; font-size: 25pt; font-weight: 900; min-width: 116px; max-width: 116px; min-height: 116px; max-height: 116px; }
-        QFrame#Card { background: #142132; border: 1px solid #26384B; border-radius: 15px; }
-        QFrame#Card:hover { background: #192A3C; border-color: #365469; }
-        #CardTitle { color: #DCE7EF; font-size: 11pt; font-weight: 750; }
-        #StatValue { color: #F1F7FA; font-size: 25pt; font-weight: 900; }
-        #CardNumber { color: #4ED3C0; background: #123C3B; border: 1px solid #1C5B54; border-radius: 8px; padding: 5px 9px; font-size: 8pt; font-weight: 900; }
-        #ModuleTitle { color: #EDF4F8; font-size: 13pt; font-weight: 800; }
-        #Tag { color: #91B8C5; background: #172F40; border: 1px solid #29485A; border-radius: 7px; padding: 5px 8px; font-size: 7pt; font-weight: 850; }
-        #Status { color: #57D9B4; font-size: 8pt; font-weight: 850; }
-        #PlannedStatus { color: #D5AA61; font-size: 8pt; font-weight: 850; }
-        #InfoBanner { color: #A7DCD5; background: #10302F; border: 1px solid #1C5A52; border-radius: 10px; padding: 11px 14px; }
-        #FieldLabel { color: #B6C5D2; font-size: 9pt; font-weight: 750; }
-        QLineEdit, QComboBox, QSpinBox, QPlainTextEdit { background: #0E1A29; color: #E8F0F5; border: 1px solid #2A4054; border-radius: 9px; padding: 10px 12px; selection-background-color: #168F82; selection-color: #FFFFFF; min-height: 20px; }
-        QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QPlainTextEdit:hover { border-color: #3B6174; }
-        QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus { border: 1px solid #20BFA9; background: #122536; }
-        QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 34px; background: #1A3041; border-left: 1px solid #2E4A5E; border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
-        QComboBox::down-arrow { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid #6ADBCB; }
-        QComboBox::down-arrow:on { border-top-color: #B5F5E9; }
-        QSpinBox, QDoubleSpinBox { padding-right: 34px; }
-        QSpinBox::up-button, QDoubleSpinBox::up-button { subcontrol-origin: border; subcontrol-position: top right; width: 29px; background: #1A3041; border-left: 1px solid #2E4A5E; border-bottom: 1px solid #2E4A5E; border-top-right-radius: 8px; }
-        QSpinBox::down-button, QDoubleSpinBox::down-button { subcontrol-origin: border; subcontrol-position: bottom right; width: 29px; background: #1A3041; border-left: 1px solid #2E4A5E; border-top: 1px solid #2E4A5E; border-bottom-right-radius: 8px; }
-        QSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover { background: #245064; }
-        QSpinBox::up-button:pressed, QSpinBox::down-button:pressed, QDoubleSpinBox::up-button:pressed, QDoubleSpinBox::down-button:pressed { background: #17665F; }
-        QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 6px solid #6ADBCB; }
-        QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid #6ADBCB; }
-        QComboBox QAbstractItemView { background: #142538; color: #E8F0F5; border: 1px solid #355064; selection-background-color: #1A5A55; selection-color: #FFFFFF; }
-        QPushButton#ActionButton, QPushButton { color: #D7E4EC; background-color: #1B2C3E; border: 1px solid #344B60; border-radius: 9px; padding: 10px 16px; font-weight: 750; min-height: 20px; }
-        QPushButton#ActionButton:hover, QPushButton:hover { color: #F4FAFC; background-color: #263D51; border-color: #4C687D; }
-        QPushButton#ActionButton:pressed, QPushButton:pressed { color: #FFFFFF; background-color: #304B5E; }
-        QPushButton[primary="true"] { color: #061A1B; background-color: #20BFA9; border: 1px solid #20BFA9; font-weight: 850; }
-        QPushButton[primary="true"]:hover { color: #041515; background-color: #43D8C2; border-color: #43D8C2; }
-        QPushButton[primary="true"]:pressed { color: #041515; background-color: #159C8D; }
-        QPushButton[primary="true"]:disabled { color: #527B78; background-color: #183D3A; border-color: #24534E; }
-        QPushButton:disabled { color: #617487; background-color: #142131; border-color: #25384A; }
-        QToolButton { color: #D7E4EC; background: #1B2C3E; border: 1px solid #344B60; border-radius: 8px; padding: 6px; }
-        QToolButton:hover { background: #263D51; border-color: #4C687D; }
-        QToolButton:pressed { background: #17665F; }
+        QScrollArea#PageScrollArea > QWidget > QWidget { background: #EEF3F8; }
+        QScrollArea { border: 0; background: #EEF3F8; }
+        QScrollArea::viewport { background: #EEF3F8; border: 0; }
+        #Sidebar { background: #142239; border-right: 1px solid #26374F; }
+        #BrandMark { background: #55D8C5; color: #10243A; border-radius: 13px; font-size: 21pt; font-weight: 900; min-width: 46px; max-width: 46px; min-height: 46px; max-height: 46px; }
+        #BrandName { color: #F5F8FC; font-size: 12pt; font-weight: 850; letter-spacing: 1.2px; }
+        #BrandCaption { color: #A1B1C5; font-size: 7pt; font-weight: 800; letter-spacing: 1.1px; }
+        #NavSection { color: #A1B1C5; font-size: 8pt; font-weight: 850; letter-spacing: 1.4px; padding: 0 10px 9px; }
+        QPushButton#NavButton { color: #C2CDDA; background: transparent; border: 1px solid transparent; text-align: left; border-radius: 10px; padding: 12px 13px; font-size: 10pt; font-weight: 650; }
+        QPushButton#NavButton:hover { color: #FFFFFF; background: #20344F; border-color: #314863; }
+        QPushButton#NavButton:checked { color: #0F766E; background: #D9F3EF; border: 1px solid #B6E7DF; border-left: 3px solid #0F9B8E; padding-left: 11px; }
+        #DbStatus { color: #D3DCE7; background: #1B2C44; border: 1px solid #354862; border-radius: 10px; padding: 12px; font-size: 8pt; }
+        #DbStatus[connected="true"] { color: #79E2BD; }
+        #SidebarFooter { color: #9AABC0; font-size: 8pt; padding: 10px 5px 0; }
+        #Topbar { background: #FFFFFF; border-bottom: 1px solid #D8E1EC; }
+        #Breadcrumb { color: #63748B; font-size: 8pt; font-weight: 850; letter-spacing: 1.2px; }
+        #TopbarHint { color: #0F766E; font-size: 8pt; font-weight: 800; letter-spacing: 1px; }
+        #PageTitle { color: #1D2B42; font-size: 25pt; font-weight: 850; letter-spacing: -0.6px; }
+        #PageSubtitle, #Muted { color: #66768B; }
+        #Eyebrow, #SectionHint { color: #66768B; font-size: 8pt; font-weight: 850; letter-spacing: 1.4px; }
+        #SectionTitle { color: #1D2B42; font-size: 14pt; font-weight: 800; }
+        #WelcomePanel { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #173C63, stop:0.58 #176B75, stop:1 #168A7A); border: 1px solid #247F82; border-radius: 18px; }
+        #HeroEyebrow { color: #9CEBE0; font-size: 8pt; font-weight: 850; letter-spacing: 1.6px; }
+        #WelcomeTitle { color: #FFFFFF; font-size: 23pt; font-weight: 900; }
+        #WelcomeCopy { color: #D1F0EC; font-size: 10pt; }
+        #HeroMark { color: #8CE7D9; background: #15515A; border: 1px solid #4BA89E; border-radius: 22px; font-size: 25pt; font-weight: 900; min-width: 116px; max-width: 116px; min-height: 116px; max-height: 116px; }
+        QFrame#Card { background: #FFFFFF; border: 1px solid #DCE4EE; border-radius: 15px; }
+        QFrame#Card:hover { background: #FBFCFE; border-color: #B8C9DC; }
+        #CardTitle { color: #263750; font-size: 11pt; font-weight: 750; }
+        #StatValue { color: #172A43; font-size: 25pt; font-weight: 900; }
+        #CardNumber { color: #0F766E; background: #E2F5F1; border: 1px solid #BFE7E0; border-radius: 8px; padding: 5px 9px; font-size: 8pt; font-weight: 900; }
+        #ModuleTitle { color: #1D2B42; font-size: 13pt; font-weight: 800; }
+        #Tag { color: #36516A; background: #EAF1F7; border: 1px solid #D5E0EB; border-radius: 7px; padding: 5px 8px; font-size: 7pt; font-weight: 850; }
+        #Status { color: #087C60; font-size: 8pt; font-weight: 850; }
+        #PlannedStatus { color: #93620B; font-size: 8pt; font-weight: 850; }
+        #InfoBanner { color: #17635E; background: #E1F4F0; border: 1px solid #B5E4DC; border-radius: 10px; padding: 11px 14px; }
+        #FieldLabel { color: #43536A; font-size: 9pt; font-weight: 750; }
+        QLineEdit, QComboBox, QSpinBox, QPlainTextEdit { background: #FFFFFF; color: #1D2B42; border: 1px solid #C9D5E2; border-radius: 9px; padding: 9px 11px; selection-background-color: #C8EDE7; selection-color: #173C3A; min-height: 22px; }
+        QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QPlainTextEdit:hover { border-color: #8EA5BC; }
+        QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus { border: 1px solid #0F9B8E; background: #FFFFFF; }
+        QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 36px; background: #F1F5F9; border-left: 1px solid #D8E1EC; border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
+        QComboBox::down-arrow { image: none; width: 0; height: 0; }
+        QSpinBox, QDoubleSpinBox { padding-right: 38px; }
+        QSpinBox::up-button, QDoubleSpinBox::up-button { subcontrol-origin: border; subcontrol-position: top right; width: 30px; background: #F1F5F9; border-left: 1px solid #D8E1EC; border-bottom: 1px solid #D8E1EC; border-top-right-radius: 8px; }
+        QSpinBox::down-button, QDoubleSpinBox::down-button { subcontrol-origin: border; subcontrol-position: bottom right; width: 30px; background: #F1F5F9; border-left: 1px solid #D8E1EC; border-top: 1px solid #D8E1EC; border-bottom-right-radius: 8px; }
+        QSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover { background: #DCEBEF; }
+        QSpinBox::up-button:pressed, QSpinBox::down-button:pressed, QDoubleSpinBox::up-button:pressed, QDoubleSpinBox::down-button:pressed { background: #C7E4E0; }
+        QComboBox QAbstractItemView { background: #FFFFFF; color: #1D2B42; border: 1px solid #C9D5E2; selection-background-color: #DDF1ED; selection-color: #174D49; padding: 4px; }
+        QPushButton#ActionButton, QPushButton { color: #34445C; background-color: #F2F5F9; border: 1px solid #CFD9E5; border-radius: 9px; padding: 10px 16px; font-weight: 750; min-height: 20px; }
+        QPushButton#ActionButton:hover, QPushButton:hover { color: #1C314B; background-color: #E5ECF4; border-color: #B7C7D9; }
+        QPushButton#ActionButton:pressed, QPushButton:pressed { color: #172A43; background-color: #D9E4EF; }
+        QPushButton[primary="true"] { color: #FFFFFF; background-color: #3864D9; border: 1px solid #3864D9; font-weight: 850; }
+        QPushButton[primary="true"]:hover { color: #FFFFFF; background-color: #2E56C5; border-color: #2E56C5; }
+        QPushButton[primary="true"]:pressed { color: #FFFFFF; background-color: #2449AE; }
+        QPushButton[primary="true"]:disabled { color: #E4EAF6; background-color: #98AADD; border-color: #98AADD; }
+        QPushButton:disabled { color: #93A0B1; background-color: #EFF2F6; border-color: #DFE5EC; }
+        QToolButton { color: #34445C; background: #F2F5F9; border: 1px solid #CFD9E5; border-radius: 8px; padding: 6px; }
+        QToolButton:hover { background: #E5ECF4; border-color: #B7C7D9; }
+        QToolButton:pressed { background: #C7E4E0; }
         QTabWidget::pane { background: transparent; border: 0; top: -1px; }
-        QTabBar::tab { color: #8298AA; background: transparent; padding: 13px 19px; border-bottom: 2px solid transparent; font-weight: 750; }
-        QTabBar::tab:hover { color: #C8F4ED; background: #132536; }
-        QTabBar::tab:selected { color: #53D9C5; border-bottom: 2px solid #20BFA9; }
-        QTableWidget { background: #101D2B; alternate-background-color: #142436; color: #DFEAF1; border: 1px solid #2A4053; border-radius: 11px; gridline-color: #203448; selection-background-color: #18554F; selection-color: #FFFFFF; outline: 0; }
+        QTabBar::tab { color: #66768B; background: transparent; padding: 13px 19px; border-bottom: 2px solid transparent; font-weight: 750; }
+        QTabBar::tab:hover { color: #176B72; background: #E7F1F3; }
+        QTabBar::tab:selected { color: #0F766E; border-bottom: 2px solid #0F9B8E; }
+        QTableWidget { background: #FFFFFF; alternate-background-color: #F5F8FC; color: #25364E; border: 1px solid #D5DFEA; border-radius: 11px; gridline-color: #E6ECF3; selection-background-color: #D9F0EB; selection-color: #174D49; outline: 0; }
         QTableWidget::item { min-height: 34px; padding: 8px; border: 0; }
-        QTableWidget::item:selected { background: #18554F; color: #FFFFFF; }
+        QTableWidget::item:selected { background: #D9F0EB; color: #174D49; }
         QHeaderView { border: 0; }
-        QHeaderView::section { color: #B7C9D6; background: #1A2C3D; border: 0; border-bottom: 1px solid #344B5F; padding: 12px; font-weight: 850; }
-        QScrollBar:vertical { background: #0E1927; width: 11px; margin: 3px; border-radius: 5px; }
-        QScrollBar::handle:vertical { background: #31485B; min-height: 30px; border-radius: 5px; }
-        QScrollBar::handle:vertical:hover { background: #4D687C; }
+        QHeaderView::section { color: #4B5D75; background: #EAF0F6; border: 0; border-bottom: 1px solid #D7E0EA; padding: 12px; font-weight: 850; }
+        QScrollBar:vertical { background: #E7EDF4; width: 11px; margin: 3px; border-radius: 5px; }
+        QScrollBar::handle:vertical { background: #B7C6D7; min-height: 30px; border-radius: 5px; }
+        QScrollBar::handle:vertical:hover { background: #8FA4BA; }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-        QScrollBar:horizontal { background: #0E1927; height: 11px; margin: 3px; border-radius: 5px; }
-        QScrollBar::handle:horizontal { background: #31485B; min-width: 30px; border-radius: 5px; }
+        QScrollBar:horizontal { background: #E7EDF4; height: 11px; margin: 3px; border-radius: 5px; }
+        QScrollBar::handle:horizontal { background: #B7C6D7; min-width: 30px; border-radius: 5px; }
         QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
-        QCheckBox { color: #C9D8E2; spacing: 9px; font-weight: 650; }
+        QCheckBox { color: #34445C; spacing: 9px; font-weight: 650; }
         QCheckBox::indicator { width: 17px; height: 17px; }
-        QCheckBox::indicator:unchecked { background: #101D2B; border: 1px solid #496174; border-radius: 4px; }
-        QCheckBox::indicator:checked { background: #20BFA9; border: 1px solid #20BFA9; border-radius: 4px; }
-        QProgressBar { background: #17283A; color: #DCE8EF; border: 1px solid #2A4053; border-radius: 6px; text-align: center; min-height: 10px; }
-        QProgressBar::chunk { background: #20BFA9; border-radius: 5px; }
-        QStatusBar { color: #91A4B6; background: #0E1927; border-top: 1px solid #1C2B3C; }
-        QMessageBox { background: #142132; color: #E5EDF5; }
-        QMessageBox QLabel { color: #E5EDF5; }
+        QCheckBox::indicator:unchecked { background: #FFFFFF; border: 1px solid #AEBCCD; border-radius: 4px; }
+        QCheckBox::indicator:checked { background: #0F9B8E; border: 1px solid #0F9B8E; border-radius: 4px; }
+        QProgressBar { background: #E7EDF4; color: #34445C; border: 1px solid #D5DFEA; border-radius: 6px; text-align: center; min-height: 10px; }
+        QProgressBar::chunk { background: #0F9B8E; border-radius: 5px; }
+        QStatusBar { color: #66768B; background: #FFFFFF; border-top: 1px solid #D8E1EC; }
+        QMessageBox { background: #FFFFFF; color: #1D2B42; }
+        QMessageBox QLabel { color: #1D2B42; }
     """)
 
 
