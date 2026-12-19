@@ -909,10 +909,11 @@ class CMSApp(tk.Tk):
 
         if self.active_view == "dashboard":
             canvas = self.dashboard_canvas
-        elif self.active_view != "timetable":
-            canvas = self._module_canvas
+        elif self.active_view == "timetable":
+            workspace = self.timetable_workspace
+            return workspace._on_page_mousewheel(event) if workspace is not None else None
         else:
-            return None
+            canvas = self._module_canvas
 
         if canvas is None:
             return None
