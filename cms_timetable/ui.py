@@ -239,16 +239,19 @@ class TimetableWorkspace(tk.Frame):
         )
         style.configure(
             "TButton",
-            background=chip,
+            background="#F1F5F9",
             foreground=fg,
             font=("Segoe UI", 9, "bold"),
-            bordercolor=border,
-            padding=(12, 7),
+            borderwidth=0,
+            relief="flat",
+            focusthickness=0,
+            padding=(14, 9),
         )
         style.map(
             "TButton",
-            background=[("active", "#DFE7F1"), ("disabled", chip)],
+            background=[("pressed", "#DCE5F0"), ("active", "#E2E8F0"), ("disabled", chip)],
             foreground=[("disabled", self.colors["muted"])],
+            relief=[("pressed", "flat"), ("!pressed", "flat")],
         )
         style.configure(
             "TCheckbutton",
@@ -262,8 +265,10 @@ class TimetableWorkspace(tk.Frame):
             background=primary,
             foreground="#FFFFFF",
             font=("Segoe UI", 9, "bold"),
-            padding=(15, 8),
+            padding=(16, 10),
             borderwidth=0,
+            relief="flat",
+            focusthickness=0,
         )
         style.map(
             "Accent.TButton",
@@ -461,17 +466,54 @@ class TimetableWorkspace(tk.Frame):
         self.page_host.rowconfigure(0, weight=1)
 
         self.pages: dict[str, tk.Frame] = {}
+        self.page_views: dict[str, tk.Frame] = {}
+        self.page_canvases: dict[str, tk.Canvas] = {}
         for key, _ in self.PAGES:
+            view = tk.Frame(self.page_host, bg=self.colors["background"])
+            view.grid(row=0, column=0, sticky="nsew")
+            view.columnconfigure(0, weight=1)
+            view.rowconfigure(0, weight=1)
+
+            canvas = tk.Canvas(
+                view,
+                bg=self.colors["background"],
+                highlightthickness=0,
+                bd=0,
+                yscrollincrement=24,
+            )
+            scrollbar = ttk.Scrollbar(
+                view,
+                orient="vertical",
+                command=canvas.yview,
+                style="CMS.Vertical.TScrollbar",
+            )
+            canvas.configure(yscrollcommand=scrollbar.set)
+            canvas.grid(row=0, column=0, sticky="nsew")
+            scrollbar.grid(row=0, column=1, sticky="ns")
+
             frame = tk.Frame(
-                self.page_host,
+                canvas,
                 bg="#FFFFFF",
                 highlightbackground=self.colors["border"],
                 highlightthickness=1,
                 padx=24,
                 pady=22,
             )
-            frame.grid(row=0, column=0, sticky="nsew")
+            window_id = canvas.create_window((0, 0), window=frame, anchor="nw")
+            frame.bind(
+                "<Configure>",
+                lambda _event, c=canvas: c.configure(scrollregion=c.bbox("all")),
+            )
+            canvas.bind(
+                "<Configure>",
+                lambda event, c=canvas, w=window_id: c.itemconfigure(w, width=event.width),
+            )
             self.pages[key] = frame
+            self.page_views[key] = view
+            self.page_canvases[key] = canvas
+
+        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.bind_all(sequence, self._on_page_mousewheel, add="+")
 
         self._build_subjects_page()
         self._build_staff_page()
@@ -488,9 +530,47 @@ class TimetableWorkspace(tk.Frame):
                 activebackground=self.colors["primary"] if selected else "#2B3A52",
                 activeforeground="#FFFFFF",
             )
-        self.pages[key].tkraise()
+        self.page_views[key].tkraise()
         if key == "designer":
             self._render_grid()
+
+    def _on_page_mousewheel(self, event) -> str | None:
+        """Route wheel input to the visible workspace or timetable preview."""
+        if event.widget.winfo_class() in {"Treeview", "Listbox", "Text"}:
+            try:
+                if event.num == 4:
+                    units = -1
+                elif event.num == 5:
+                    units = 1
+                else:
+                    units = -int((event.delta or 0) / 120)
+                    if not units and event.delta:
+                        units = -1 if event.delta > 0 else 1
+                if units:
+                    event.widget.yview_scroll(units, "units")
+                    return "break"
+            except (AttributeError, tk.TclError):
+                return None
+
+        if self.active_page == "designer" and hasattr(self, "poster_canvas"):
+            target = self.poster_canvas
+        else:
+            target = self.page_canvases.get(self.active_page)
+        if target is None:
+            return None
+        if event.num == 4:
+            units = -1
+        elif event.num == 5:
+            units = 1
+        else:
+            delta = getattr(event, "delta", 0) or 0
+            units = -int(delta / 120) if delta else 0
+            if delta and not units:
+                units = -1 if delta > 0 else 1
+        if units:
+            target.yview_scroll(units, "units")
+            return "break"
+        return None
 
     def _page_header(self, parent: tk.Misc, title: str, subtitle: str) -> None:
         hdr = tk.Frame(parent, bg="#FFFFFF")
