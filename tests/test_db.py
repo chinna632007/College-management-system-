@@ -1,108 +1,55 @@
-"""Tests for PostgreSQL configuration parsing and connection checking."""
+"""Tests for SQLite path configuration and connection checking."""
 
+from pathlib import Path
+import tempfile
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-import psycopg
-
-from db import build_connection_params, check_connection
+from db import DEFAULT_DB_NAME, app_base_dir, check_connection, get_connection, get_db_path
 
 
 class TestDatabaseConfig(unittest.TestCase):
-    def test_reads_separate_url_username_and_password(self) -> None:
-        params = build_connection_params(
-            {
-                "DB_URL": "postgresql://db.example.com:5433/college_cms",
-                "DB_USER": "cms_admin",
-                "DB_PASSWORD": "p@ss:word#1",
-            }
-        )
-        self.assertEqual(
-            params,
-            {
-                "host": "db.example.com",
-                "port": 5433,
-                "dbname": "college_cms",
-                "user": "cms_admin",
-                "password": "p@ss:word#1",
-            },
-        )
+    def test_default_path_is_next_to_the_app(self) -> None:
+        self.assertEqual(get_db_path({}), app_base_dir() / DEFAULT_DB_NAME)
 
-    def test_accepts_host_port_without_scheme_and_query_sslmode(self) -> None:
-        params = build_connection_params(
-            {
-                "DB_URL": "localhost:5432/cms?sslmode=require",
-                "DB_USER": "postgres",
-                "DB_PASSWORD": "secret",
-            }
-        )
-        self.assertEqual(params["host"], "localhost")
-        self.assertEqual(params["port"], 5432)
-        self.assertEqual(params["dbname"], "cms")
-        self.assertEqual(params["sslmode"], "require")
+    def test_absolute_db_path_is_used_as_is(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "college.db"
+            self.assertEqual(get_db_path({"DB_PATH": str(target)}), target)
 
-    def test_reads_embedded_credentials_from_database_url(self) -> None:
-        params = build_connection_params(
-            {
-                "DATABASE_URL": "postgres://alice:p%40ss@127.0.0.1:5432/cms",
-            }
-        )
-        self.assertEqual(params["user"], "alice")
-        self.assertEqual(params["password"], "p@ss")
+    def test_relative_db_path_is_resolved_against_the_app_folder(self) -> None:
+        self.assertEqual(get_db_path({"DB_PATH": "data/cms.db"}), app_base_dir() / "data" / "cms.db")
 
-    def test_missing_fields_raise_value_error(self) -> None:
-        with self.assertRaises(ValueError):
-            build_connection_params({})
-        with self.assertRaises(ValueError):
-            build_connection_params({"DB_URL": "postgresql://localhost/cms", "DB_USER": "postgres"})
-        with self.assertRaises(ValueError):
-            build_connection_params({"DB_URL": "postgresql://localhost/cms", "DB_PASSWORD": "secret"})
+    def test_blank_db_path_falls_back_to_default(self) -> None:
+        self.assertEqual(get_db_path({"DB_PATH": "   "}), app_base_dir() / DEFAULT_DB_NAME)
+
+
+class TestConnection(unittest.TestCase):
+    def test_get_connection_creates_the_file_and_parent_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "nested" / "cms.db"
+            with patch("db.load_env"), patch.dict("os.environ", {"DB_PATH": str(target)}):
+                conn = get_connection()
+                conn.execute("CREATE TABLE t (x INTEGER)")
+                conn.commit()
+                conn.close()
+            self.assertTrue(target.is_file())
 
     def test_check_connection_success(self) -> None:
-        mock_cursor = MagicMock()
-        mock_conn = MagicMock()
-        mock_conn.__enter__.return_value = mock_conn
-        mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "cms.db"
+            with patch("db.load_env"), patch.dict("os.environ", {"DB_PATH": str(target)}):
+                ok, msg = check_connection()
+            self.assertTrue(ok)
+            self.assertEqual(msg, f"Connected ({target})")
 
-        with (
-            patch("db.load_env"),
-            patch.dict(
-                "os.environ",
-                {
-                    "DB_URL": "postgresql://localhost:5432/cms",
-                    "DB_USER": "postgres",
-                    "DB_PASSWORD": "secret",
-                },
-                clear=True,
-            ),
-            patch("db.psycopg.connect", return_value=mock_conn) as mock_connect,
-        ):
-            ok, msg = check_connection()
-
-        self.assertTrue(ok)
-        self.assertEqual(msg, "Connected (localhost:5432/cms)")
-        mock_connect.assert_called_once()
-        mock_cursor.execute.assert_called_once_with("SELECT 1")
-
-    def test_check_connection_failure_hides_password(self) -> None:
-        with (
-            patch("db.load_env"),
-            patch.dict(
-                "os.environ",
-                {
-                    "DB_URL": "postgresql://localhost:5432/cms",
-                    "DB_USER": "postgres",
-                    "DB_PASSWORD": "super-secret-value",
-                },
-                clear=True,
-            ),
-            patch("db.psycopg.connect", side_effect=psycopg.OperationalError("connection refused")),
-        ):
-            ok, msg = check_connection()
-
-        self.assertFalse(ok)
-        self.assertIn("Connection failed (localhost:5432/cms)", msg)
-        self.assertNotIn("super-secret-value", msg)
+    def test_check_connection_failure_reports_the_problem(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            # A folder cannot be opened as a database file.
+            with patch("db.load_env"), patch.dict("os.environ", {"DB_PATH": tmp}):
+                ok, msg = check_connection()
+            self.assertFalse(ok)
+            self.assertIn("Connection failed", msg)
 
 
 if __name__ == "__main__":

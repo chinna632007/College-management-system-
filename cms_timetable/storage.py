@@ -1,8 +1,8 @@
-"""PostgreSQL storage for the timetable workspace and saved schedules.
+"""SQLite storage for the timetable workspace and saved schedules.
 
 The timetable setup (term, slots, rooms, classes, subjects, teachers, fixed events)
-is kept as one JSONB document, and every saved schedule is a row with its sessions
-as JSONB. The tables are created automatically on first use.
+is kept as one JSON document, and every saved schedule is a row with its sessions
+as JSON text. The tables are created automatically on first use.
 
 Reads happen once at startup. Writes are queued and executed on a background
 thread, so the Tk window never waits on the database.
@@ -10,9 +10,11 @@ thread, so the Tk window never waits on the database.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import fields, is_dataclass
 from datetime import time
+import json
 import logging
 import threading
 import types
@@ -133,56 +135,56 @@ class _BackgroundWriter:
 
 
 # ----------------------------------------------------------------------
-# PostgreSQL store
+# SQLite store
 # ----------------------------------------------------------------------
 _CREATE_WORKSPACE_TABLE = """
 CREATE TABLE IF NOT EXISTS cms_timetable_workspace (
-    id          integer PRIMARY KEY CHECK (id = 1),
-    data        jsonb NOT NULL,
-    updated_at  timestamptz NOT NULL DEFAULT now()
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    data        TEXT NOT NULL,
+    updated_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 )
 """
 
 _CREATE_SCHEDULES_TABLE = """
 CREATE TABLE IF NOT EXISTS cms_timetable_schedules (
-    id            integer PRIMARY KEY,
-    term_id       integer NOT NULL,
-    name          text NOT NULL,
-    status        text NOT NULL CHECK (status IN ('draft', 'published')),
-    soft_score    double precision NOT NULL DEFAULT 0,
-    entry_count   integer NOT NULL DEFAULT 0,
-    sessions      jsonb NOT NULL,
-    created_at    text NOT NULL,
-    updated_at    text NOT NULL,
-    published_at  text
+    id            INTEGER PRIMARY KEY,
+    term_id       INTEGER NOT NULL,
+    name          TEXT NOT NULL,
+    status        TEXT NOT NULL CHECK (status IN ('draft', 'published')),
+    soft_score    REAL NOT NULL DEFAULT 0,
+    entry_count   INTEGER NOT NULL DEFAULT 0,
+    sessions      TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    published_at  TEXT
 )
 """
 
 _UPSERT_WORKSPACE = """
 INSERT INTO cms_timetable_workspace (id, data, updated_at)
-VALUES (1, %s, now())
-ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()
+VALUES (1, ?, CURRENT_TIMESTAMP)
+ON CONFLICT (id) DO UPDATE SET data = excluded.data, updated_at = CURRENT_TIMESTAMP
 """
 
 _UPSERT_SCHEDULE = """
 INSERT INTO cms_timetable_schedules
     (id, term_id, name, status, soft_score, entry_count, sessions,
      created_at, updated_at, published_at)
-VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
-    term_id = EXCLUDED.term_id,
-    name = EXCLUDED.name,
-    status = EXCLUDED.status,
-    soft_score = EXCLUDED.soft_score,
-    entry_count = EXCLUDED.entry_count,
-    sessions = EXCLUDED.sessions,
-    created_at = EXCLUDED.created_at,
-    updated_at = EXCLUDED.updated_at,
-    published_at = EXCLUDED.published_at
+    term_id = excluded.term_id,
+    name = excluded.name,
+    status = excluded.status,
+    soft_score = excluded.soft_score,
+    entry_count = excluded.entry_count,
+    sessions = excluded.sessions,
+    created_at = excluded.created_at,
+    updated_at = excluded.updated_at,
+    published_at = excluded.published_at
 """
 
 
-class PostgresTimetableStore:
+class SQLiteTimetableStore:
     """Saves and loads timetable data using a connection factory (see db.get_connection)."""
 
     def __init__(self, connect: Callable[[], Any]) -> None:
@@ -190,25 +192,35 @@ class PostgresTimetableStore:
         self._writer = _BackgroundWriter()
         self.last_error: str | None = None
 
+    @contextmanager
+    def _session(self) -> Iterator[Any]:
+        """Open a connection, commit on success (roll back on error), always close it."""
+        conn = self._connect()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
     def ensure_schema(self) -> None:
-        with self._connect() as conn:
+        with self._session() as conn:
             conn.execute(_CREATE_WORKSPACE_TABLE)
             conn.execute(_CREATE_SCHEDULES_TABLE)
 
     # -- reads (blocking, used once at startup) ------------------------
     def load_dataset(self) -> WorkspaceDataset | None:
-        with self._connect() as conn:
+        with self._session() as conn:
             row = conn.execute(
                 "SELECT data FROM cms_timetable_workspace WHERE id = 1"
             ).fetchone()
         if row is None:
             return None
-        return dataset_from_json(row[0])
+        return dataset_from_json(json.loads(row[0]))
 
     def load_schedules(
         self,
     ) -> dict[int, tuple[SavedScheduleSummary, tuple[ScheduledSession, ...]]]:
-        with self._connect() as conn:
+        with self._session() as conn:
             rows = conn.execute(
                 "SELECT id, term_id, name, status, soft_score, entry_count, "
                 "created_at, updated_at, published_at, sessions "
@@ -230,7 +242,7 @@ class PostgresTimetableStore:
                 updated_at=updated_at,
                 published_at=published_at,
             )
-            schedules[schedule_id] = (summary, sessions_from_json(sessions))
+            schedules[schedule_id] = (summary, sessions_from_json(json.loads(sessions)))
         return schedules
 
     # -- writes (queued, never block the caller) -----------------------
@@ -252,11 +264,9 @@ class PostgresTimetableStore:
         return self._writer.flush(timeout)
 
     def _write_dataset(self, dataset: WorkspaceDataset) -> None:
-        from psycopg.types.json import Jsonb
-
         try:
-            with self._connect() as conn:
-                conn.execute(_UPSERT_WORKSPACE, (Jsonb(dataset_to_json(dataset)),))
+            with self._session() as conn:
+                conn.execute(_UPSERT_WORKSPACE, (json.dumps(dataset_to_json(dataset)),))
         except Exception as exc:
             self.last_error = str(exc)
             raise
@@ -267,10 +277,8 @@ class PostgresTimetableStore:
         summary: SavedScheduleSummary,
         sessions: tuple[ScheduledSession, ...],
     ) -> None:
-        from psycopg.types.json import Jsonb
-
         try:
-            with self._connect() as conn:
+            with self._session() as conn:
                 conn.execute(
                     _UPSERT_SCHEDULE,
                     (
@@ -280,7 +288,7 @@ class PostgresTimetableStore:
                         summary.status,
                         summary.soft_score,
                         summary.entry_count,
-                        Jsonb(sessions_to_json(sessions)),
+                        json.dumps(sessions_to_json(sessions)),
                         summary.created_at,
                         summary.updated_at,
                         summary.published_at,

@@ -1,14 +1,29 @@
-"""PostgreSQL configuration loading and connection helpers for CMS."""
+"""SQLite configuration loading and connection helpers for CMS.
+
+The app keeps its data in one local SQLite file (``cms.db`` by default), so there
+is no database server to install or configure.
+"""
+
+from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import closing
 import os
 from pathlib import Path
+import sqlite3
 import sys
-from typing import Any
-from urllib.parse import parse_qs, unquote, urlsplit
 
 from dotenv import load_dotenv
-import psycopg
+
+
+DEFAULT_DB_NAME = "cms.db"
+
+
+def app_base_dir() -> Path:
+    """Folder that holds the app: next to the frozen executable, or the project root."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
 
 
 def find_env_file() -> Path | None:
@@ -33,69 +48,38 @@ def load_env() -> Path | None:
     return env_file
 
 
-def build_connection_params(env: Mapping[str, str] | None = None) -> dict[str, Any]:
-    """Parse PostgreSQL connection settings from URL, username, and password."""
+def get_db_path(env: Mapping[str, str] | None = None) -> Path:
+    """Return the SQLite file path: DB_PATH if set, otherwise cms.db next to the app.
+
+    A relative DB_PATH is resolved against the app folder, not the current directory.
+    """
     source = os.environ if env is None else env
-
-    raw_url = (source.get("DB_URL") or source.get("DATABASE_URL") or "").strip()
-    if not raw_url:
-        raise ValueError("Missing DB_URL (or DATABASE_URL).")
-
-    normalized_url = raw_url if "://" in raw_url else f"postgresql://{raw_url}"
-    parsed = urlsplit(normalized_url)
-    if parsed.scheme not in ("postgres", "postgresql"):
-        raise ValueError(f"Unsupported database URL scheme: {parsed.scheme}")
-    if not parsed.hostname:
-        raise ValueError("Database URL must include a host.")
-
-    user = (source.get("DB_USER") or "").strip() or unquote(parsed.username or "")
-    raw_password = source.get("DB_PASSWORD")
-    password = raw_password if raw_password not in (None, "") else unquote(parsed.password or "")
-
-    if not user:
-        raise ValueError("Missing DB_USER (or username in DB_URL).")
-    if not password:
-        raise ValueError("Missing DB_PASSWORD (or password in DB_URL).")
-
-    dbname = parsed.path.lstrip("/") or (source.get("DB_NAME") or "").strip() or "postgres"
-    params: dict[str, Any] = {
-        "host": parsed.hostname,
-        "port": parsed.port or 5432,
-        "dbname": dbname,
-        "user": user,
-        "password": password,
-    }
-
-    query = parse_qs(parsed.query)
-    sslmode = (source.get("DB_SSLMODE") or "").strip() or (query.get("sslmode") or [""])[0]
-    if sslmode:
-        params["sslmode"] = sslmode
-
-    return params
+    raw_path = (source.get("DB_PATH") or "").strip()
+    path = Path(raw_path).expanduser() if raw_path else Path(DEFAULT_DB_NAME)
+    if not path.is_absolute():
+        path = app_base_dir() / path
+    return path
 
 
-def get_connection(connect_timeout: int = 5) -> psycopg.Connection:
-    """Open a PostgreSQL connection using .env / environment settings."""
+def get_connection(connect_timeout: int = 5) -> sqlite3.Connection:
+    """Open the SQLite database (creating the file on first use).
+
+    Callers own the connection and should close it; each thread should open its own.
+    """
     load_env()
-    params = build_connection_params()
-    return psycopg.connect(**params, connect_timeout=connect_timeout)
+    path = get_db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return sqlite3.connect(path, timeout=connect_timeout)
 
 
 def check_connection(connect_timeout: int = 3) -> tuple[bool, str]:
-    """Verify PostgreSQL connectivity and return (ok, safe_status_message)."""
+    """Verify the database can be opened and return (ok, status_message)."""
     load_env()
+    path = get_db_path()
     try:
-        params = build_connection_params()
-    except ValueError as exc:
-        return False, f"Not configured ({exc})"
-
-    target = f"{params['host']}:{params['port']}/{params['dbname']}"
-    try:
-        with psycopg.connect(**params, connect_timeout=connect_timeout) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT 1")
-                cur.fetchone()
-        return True, f"Connected ({target})"
-    except psycopg.Error as exc:
+        with closing(get_connection(connect_timeout)) as conn:
+            conn.execute("SELECT 1").fetchone()
+        return True, f"Connected ({path})"
+    except (sqlite3.Error, OSError) as exc:
         detail = str(exc).splitlines()[0] if str(exc) else "connection error"
-        return False, f"Connection failed ({target}): {detail}"
+        return False, f"Connection failed ({path}): {detail}"
