@@ -14,9 +14,9 @@ from tkinter import ttk
 
 from cms_timetable.models import ScheduledSession
 from cms_timetable.service import TimetableService
-from cms_timetable.storage import PostgresTimetableStore
+from cms_timetable.storage import SQLiteTimetableStore
 from cms_timetable.ui import TimetableWorkspace
-from db import build_connection_params, check_connection, get_connection, load_env
+from db import check_connection, get_connection, get_db_path, load_env
 from question_paper import QuestionPaperGenerator
 
 
@@ -575,7 +575,7 @@ class CMSApp(tk.Tk):
 
         self.db_status_label = tk.Label(
             self.statusbar,
-            text="PostgreSQL: Checking...",
+            text="SQLite: Checking...",
             bg=COLORS["bar"],
             fg=COLORS["muted"],
             font=("Segoe UI", 9),
@@ -898,14 +898,14 @@ class CMSApp(tk.Tk):
         ).grid(row=3, column=0, sticky="w")
 
     def refresh_db_status(self) -> None:
-        """Check PostgreSQL in a worker thread without freezing the window."""
+        """Check the SQLite database in a worker thread without freezing the window."""
         self._db_start_job = None
         if self._db_checking or not self.winfo_exists():
             return
 
         self._db_checking = True
         self.db_dot.configure(fg="#94A3B8")
-        self.db_status_label.configure(text="PostgreSQL: Checking...")
+        self.db_status_label.configure(text="SQLite: Checking...")
         self.db_retry_btn.configure(state="disabled")
 
         checker = self._db_checker
@@ -934,7 +934,7 @@ class CMSApp(tk.Tk):
         self._db_checking = False
         self.db_retry_btn.configure(state="normal")
         self.db_dot.configure(fg=COLORS["success"] if ok else COLORS["warning"])
-        self.db_status_label.configure(text=f"PostgreSQL: {message}")
+        self.db_status_label.configure(text=f"SQLite: {message}")
 
     def destroy(self) -> None:
         # Make sure queued timetable saves reach the database before the app exits.
@@ -958,24 +958,19 @@ class CMSApp(tk.Tk):
 
 
 def build_timetable_service() -> TimetableService:
-    """Save timetable data in PostgreSQL when it is configured and reachable.
+    """Save timetable data in a local SQLite file (cms.db next to the app).
 
-    Otherwise fall back to the in-memory service (nothing is saved), so the app
-    still starts without a database.
+    If the database cannot be opened, fall back to the in-memory service (nothing
+    is saved), so the app still starts.
     """
     load_env()
     try:
-        build_connection_params()
-    except ValueError as exc:
-        logger.warning("PostgreSQL is not configured (%s); timetable data will not be saved.", exc)
-        return TimetableService()
-    try:
-        store = PostgresTimetableStore(lambda: get_connection(connect_timeout=3))
+        store = SQLiteTimetableStore(lambda: get_connection(connect_timeout=3))
         store.ensure_schema()
     except Exception:
-        logger.exception("Could not prepare the PostgreSQL tables; timetable data will not be saved.")
+        logger.exception("Could not prepare the SQLite database; timetable data will not be saved.")
         return TimetableService()
-    logger.info("Timetable data is saved in PostgreSQL.")
+    logger.info("Timetable data is saved in SQLite (%s).", get_db_path())
     return TimetableService(store=store)
 
 
