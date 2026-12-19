@@ -950,15 +950,28 @@ def apply_theme(app: QApplication):
         QLineEdit, QComboBox, QSpinBox, QPlainTextEdit { background: #0E1A29; color: #E8F0F5; border: 1px solid #2A4054; border-radius: 9px; padding: 10px 12px; selection-background-color: #168F82; selection-color: #FFFFFF; min-height: 20px; }
         QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QPlainTextEdit:hover { border-color: #3B6174; }
         QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus { border: 1px solid #20BFA9; background: #122536; }
-        QComboBox::drop-down { border: 0; width: 28px; }
+        QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 34px; background: #1A3041; border-left: 1px solid #2E4A5E; border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
+        QComboBox::down-arrow { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid #6ADBCB; }
+        QComboBox::down-arrow:on { border-top-color: #B5F5E9; }
+        QSpinBox, QDoubleSpinBox { padding-right: 34px; }
+        QSpinBox::up-button, QDoubleSpinBox::up-button { subcontrol-origin: border; subcontrol-position: top right; width: 29px; background: #1A3041; border-left: 1px solid #2E4A5E; border-bottom: 1px solid #2E4A5E; border-top-right-radius: 8px; }
+        QSpinBox::down-button, QDoubleSpinBox::down-button { subcontrol-origin: border; subcontrol-position: bottom right; width: 29px; background: #1A3041; border-left: 1px solid #2E4A5E; border-top: 1px solid #2E4A5E; border-bottom-right-radius: 8px; }
+        QSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover { background: #245064; }
+        QSpinBox::up-button:pressed, QSpinBox::down-button:pressed, QDoubleSpinBox::up-button:pressed, QDoubleSpinBox::down-button:pressed { background: #17665F; }
+        QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 6px solid #6ADBCB; }
+        QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid #6ADBCB; }
         QComboBox QAbstractItemView { background: #142538; color: #E8F0F5; border: 1px solid #355064; selection-background-color: #1A5A55; selection-color: #FFFFFF; }
         QPushButton#ActionButton, QPushButton { color: #D7E4EC; background-color: #1B2C3E; border: 1px solid #344B60; border-radius: 9px; padding: 10px 16px; font-weight: 750; min-height: 20px; }
         QPushButton#ActionButton:hover, QPushButton:hover { color: #F4FAFC; background-color: #263D51; border-color: #4C687D; }
         QPushButton#ActionButton:pressed, QPushButton:pressed { color: #FFFFFF; background-color: #304B5E; }
-        QPushButton[primary="true"] { color: #061A1B; background-color: #20BFA9; border: 1px solid #20BFA9; }
+        QPushButton[primary="true"] { color: #061A1B; background-color: #20BFA9; border: 1px solid #20BFA9; font-weight: 850; }
         QPushButton[primary="true"]:hover { color: #041515; background-color: #43D8C2; border-color: #43D8C2; }
         QPushButton[primary="true"]:pressed { color: #041515; background-color: #159C8D; }
+        QPushButton[primary="true"]:disabled { color: #527B78; background-color: #183D3A; border-color: #24534E; }
         QPushButton:disabled { color: #617487; background-color: #142131; border-color: #25384A; }
+        QToolButton { color: #D7E4EC; background: #1B2C3E; border: 1px solid #344B60; border-radius: 8px; padding: 6px; }
+        QToolButton:hover { background: #263D51; border-color: #4C687D; }
+        QToolButton:pressed { background: #17665F; }
         QTabWidget::pane { background: transparent; border: 0; top: -1px; }
         QTabBar::tab { color: #8298AA; background: transparent; padding: 13px 19px; border-bottom: 2px solid transparent; font-weight: 750; }
         QTabBar::tab:hover { color: #C8F4ED; background: #132536; }
