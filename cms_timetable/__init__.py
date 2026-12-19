@@ -1,1 +1,1 @@
-"""College timetable scheduling, validation, persistence, and Tkinter UI package."""
+"""College timetable scheduling, validation, and persistence services."""
