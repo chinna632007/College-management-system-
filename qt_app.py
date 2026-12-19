@@ -131,17 +131,17 @@ class DashboardPage(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         root = QVBoxLayout(self)
-        root.setContentsMargins(34, 30, 34, 34)
-        root.setSpacing(22)
-        root.addWidget(heading("Good day", "Your college workspace at a glance. Choose a module to get started."))
+        root.setContentsMargins(36, 30, 36, 36)
+        root.setSpacing(24)
+        root.addWidget(heading("Campus overview", "A clear view of your academic operations and daily workspaces."))
         hero = QFrame(self)
         hero.setObjectName("WelcomePanel")
         hero_layout = QVBoxLayout(hero)
-        hero_layout.setContentsMargins(24, 20, 24, 20)
+        hero_layout.setContentsMargins(28, 25, 28, 25)
         hero_layout.setSpacing(6)
-        hero_title = QLabel("Everything in one campus workspace")
+        hero_title = QLabel("Your campus. One organised workspace.")
         hero_title.setObjectName("WelcomeTitle")
-        hero_copy = QLabel("Manage schedules and prepare examination papers from a single, organised desktop.")
+        hero_copy = QLabel("Create timetables, prepare examination papers and keep essential academic workflows within reach.")
         hero_copy.setObjectName("WelcomeCopy")
         hero_copy.setWordWrap(True)
         hero_layout.addWidget(hero_title)
@@ -149,7 +149,8 @@ class DashboardPage(QWidget):
         root.addWidget(hero)
 
         stats = QGridLayout()
-        stats.setSpacing(14)
+        stats.setHorizontalSpacing(16)
+        stats.setVerticalSpacing(16)
         self.stat_values = []
         for i, (label, value, hint) in enumerate((
             ("ACTIVE MODULES", "02", "Available workflows"),
@@ -178,7 +179,8 @@ class DashboardPage(QWidget):
         root.addLayout(title_row)
 
         grid = QGridLayout()
-        grid.setSpacing(14)
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(16)
         cards = [
             ("Timetable generator", "Build conflict-aware weekly schedules, manage subjects and staff, and export the final timetable.", "▦", "timetable", "Scheduling"),
             ("Exam paper generator", "Create 40-mark papers from topics or lesson PDFs, with optional local Ollama generation.", "▤", "question_paper", "Examinations"),
@@ -189,6 +191,7 @@ class DashboardPage(QWidget):
         ]
         for i, (name, desc, glyph, key, category) in enumerate(cards):
             p, box = card(self)
+            p.setMinimumHeight(190)
             top = QHBoxLayout()
             icon = QLabel(glyph)
             icon.setObjectName("ModuleIcon")
@@ -744,10 +747,10 @@ class CMSWindow(QMainWindow):
 
         self.sidebar = QFrame()
         self.sidebar.setObjectName("Sidebar")
-        self.sidebar.setFixedWidth(258)
+        self.sidebar.setFixedWidth(264)
         side = QVBoxLayout(self.sidebar)
-        side.setContentsMargins(20, 26, 20, 22)
-        side.setSpacing(9)
+        side.setContentsMargins(22, 28, 22, 24)
+        side.setSpacing(10)
         brand = QHBoxLayout()
         mark = QLabel("C")
         mark.setObjectName("BrandMark")
@@ -797,7 +800,7 @@ class CMSWindow(QMainWindow):
         topbar = QFrame()
         topbar.setObjectName("Topbar")
         top_layout = QHBoxLayout(topbar)
-        top_layout.setContentsMargins(34, 16, 38, 16)
+        top_layout.setContentsMargins(36, 17, 38, 17)
         crumb = QLabel("CAMPUS  /  WORKSPACE")
         crumb.setObjectName("Breadcrumb")
         top_layout.addWidget(crumb)
@@ -888,32 +891,32 @@ def apply_theme(app: QApplication):
         #DbStatus { color: #C2CEE0; background: #20324D; border: 1px solid #344966; border-radius: 10px; padding: 12px; font-size: 8pt; }
         #DbStatus[connected="true"] { color: #9BE4C6; }
         #SidebarFooter { color: #8294B1; font-size: 8pt; line-height: 1.5; padding: 8px 5px 0; }
-        #Topbar { background: #F7F9FC; border-bottom: 1px solid #DCE3ED; }
+        #Topbar { background: #F8FAFD; border-bottom: 1px solid #D8E1ED; }
         #WelcomePanel { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #253B67, stop:1 #536CF0); border: 0; border-radius: 16px; }
         #WelcomeTitle { color: #FFFFFF; font-size: 16pt; font-weight: 800; }
         #WelcomeCopy { color: #E0E7FF; font-size: 10pt; }
         #Breadcrumb { color: #8390A4; font-size: 8pt; font-weight: 800; letter-spacing: 1px; }
         #TopbarHint { color: #596981; font-size: 8pt; font-weight: 700; }
-        #PageTitle { color: #19263A; font-size: 24pt; font-weight: 800; }
+        #PageTitle { color: #17253B; font-size: 25pt; font-weight: 800; letter-spacing: -0.5px; }
         #PageSubtitle, #Muted { color: #52627A; }
         #SectionTitle { color: #202D43; font-size: 14pt; font-weight: 750; }
-        QFrame#Card { background: #F8FAFD; border: 1px solid #D7E0EC; border-radius: 16px; }
-        QFrame#Card:hover { background: #FFFFFF; border-color: #BFCDE0; }
-        #CardTitle { color: #26364F; font-size: 11pt; font-weight: 750; }
+        QFrame#Card { background: #FBFCFE; border: 1px solid #D5DFEB; border-radius: 16px; }
+        QFrame#Card:hover { background: #FFFFFF; border-color: #AFC0D6; }
+        #CardTitle { color: #26364F; font-size: 11pt; font-weight: 750; padding-bottom: 2px; }
         #Eyebrow { color: #65758D; font-size: 8pt; font-weight: 800; letter-spacing: 1px; }
         #StatValue { color: #1C2B43; font-size: 25pt; font-weight: 800; }
-        #ModuleIcon { color: #536CF0; background: #EEF1FF; border-radius: 12px; min-width: 42px; max-width: 42px; min-height: 42px; max-height: 42px; font-size: 18pt; font-weight: 700; }
-        #Tag { color: #5368C9; background: #F0F2FF; border-radius: 7px; padding: 5px 8px; font-size: 7pt; font-weight: 800; }
+        #ModuleIcon { color: #465FE0; background: #E9EDFF; border: 1px solid #DCE3FF; border-radius: 13px; min-width: 44px; max-width: 44px; min-height: 44px; max-height: 44px; font-size: 18pt; font-weight: 700; }
+        #Tag { color: #4056B5; background: #EDF0FF; border: 1px solid #DFE5FF; border-radius: 7px; padding: 5px 9px; font-size: 7pt; font-weight: 800; }
         #ModuleTitle { color: #202D43; font-size: 13pt; font-weight: 750; }
         #Status { color: #168A68; font-size: 8pt; font-weight: 800; }
         #InfoBanner { color: #30477F; background: #E5EBFF; border: 1px solid #C9D5FF; border-radius: 10px; padding: 11px 14px; }
         #FieldLabel { color: #34445C; font-size: 9pt; font-weight: 750; }
-        QLineEdit, QComboBox, QSpinBox, QPlainTextEdit { background: #F0F4FA; color: #17243A; border: 1px solid #C9D4E2; border-radius: 9px; padding: 10px 12px; selection-background-color: #536CF0; selection-color: #FFFFFF; }
+        QLineEdit, QComboBox, QSpinBox, QPlainTextEdit { background: #F1F4F9; color: #17243A; border: 1px solid #C7D2E0; border-radius: 10px; padding: 11px 13px; selection-background-color: #536CF0; selection-color: #FFFFFF; min-height: 20px; }
         QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QPlainTextEdit:hover { border-color: #B8C5DA; }
         QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus { border: 1px solid #647CF4; background: #FFFFFF; }
         QComboBox::drop-down { border: 0; width: 28px; }
         QComboBox QAbstractItemView { background: #F8FAFD; color: #17243A; border: 1px solid #C9D4E2; selection-background-color: #DDE5FF; selection-color: #263B9A; }
-        QPushButton#ActionButton, QPushButton { color: #26364D; background-color: #FFFFFF; border: 1px solid #D7E0EC; border-radius: 10px; padding: 11px 17px; font-weight: 700; }
+        QPushButton#ActionButton, QPushButton { color: #26364D; background-color: #F9FBFE; border: 1px solid #D1DCE9; border-radius: 10px; padding: 11px 18px; font-weight: 700; min-height: 20px; }
         QPushButton#ActionButton:hover, QPushButton:hover { color: #1F2E45; background-color: #F1F4FA; border-color: #BFCDE0; }
         QPushButton#ActionButton:pressed, QPushButton:pressed { color: #1F2E45; background-color: #E8EDF6; }
         QPushButton[primary="true"] { color: #FFFFFF; background-color: #536CF0; border: 1px solid #536CF0; }
@@ -921,10 +924,10 @@ def apply_theme(app: QApplication):
         QPushButton[primary="true"]:pressed { color: #FFFFFF; background-color: #354CC4; }
         QPushButton:disabled { color: #8995A6; background-color: #F0F2F5; border-color: #E6EAF0; }
         QTabWidget::pane { background: transparent; border: 0; top: -1px; }
-        QTabBar::tab { color: #78869B; background: transparent; padding: 13px 20px; border-bottom: 2px solid transparent; font-weight: 700; }
+        QTabBar::tab { color: #64748B; background: transparent; padding: 14px 21px; border-bottom: 2px solid transparent; font-weight: 750; }
         QTabBar::tab:hover { color: #4059DB; background: #EEF1FA; }
         QTabBar::tab:selected { color: #465FE0; border-bottom: 2px solid #536CF0; }
-        QTableWidget { background: #F8FAFD; alternate-background-color: #EEF2F8; color: #1E2D43; border: 1px solid #D2DCE9; border-radius: 12px; gridline-color: #DCE4EE; selection-background-color: #DCE5FF; selection-color: #1D2E5B; outline: 0; }
+        QTableWidget { background: #FBFCFE; alternate-background-color: #EFF3F8; color: #1E2D43; border: 1px solid #D0DBE8; border-radius: 12px; gridline-color: #E0E6EE; selection-background-color: #DCE5FF; selection-color: #1D2E5B; outline: 0; }
         QTableWidget::item { min-height: 34px; }
         QHeaderView { border: 0; }
         QTableWidget::item { padding: 8px; border: 0; }
