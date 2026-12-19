@@ -134,7 +134,7 @@ class TestMidtermPaperBuilder(unittest.TestCase):
         )
 
         self.assertIn("Difficulty Level: Hard", paper)
-        self.assertIn("Critically evaluate the significance of Industrial Revolution", paper)
+        self.assertIn("defining features and significance of Industrial Revolution", paper)
         self.assertNotIn("Python program", paper)
         self.assertNotIn("program to", paper)
 

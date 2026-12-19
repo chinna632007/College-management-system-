@@ -43,6 +43,79 @@ FILL_IN_FALLBACKS = (
     "One key term associated with {topic} is ________.",
 )
 
+# Question "kinds" rotated across Q2-Q5 so a single topic still yields varied types.
+QUESTION_KINDS = ("definition", "operation", "application", "cause_effect", "fact", "components", "ordering", "event")
+
+# ---------------------------------------------------------------------------
+# DCME C-23 Curriculum (V Semester) - Andhra Pradesh SBTET
+# Pre-populated course / class / subject / topic choices for dropdowns.
+# ---------------------------------------------------------------------------
+DCME_COURSE = "Diploma in Computer Engineering (DCME)"
+DCME_CLASS = "5th Semester"
+
+DCME_SUBJECTS = {
+    "CM-501 Industrial Management and Entrepreneurship": (
+        "Principles of Management",
+        "Functions of Management",
+        "Entrepreneurship",
+        "Project Formulation",
+        "Sources of Finance",
+        "Business Plan Preparation",
+        "MSME and Government Schemes",
+        "Cost Estimation",
+        "Break-even Analysis",
+        "Quality Management",
+    ),
+    "CM-502 Big Data & Cloud Computing": (
+        "Introduction to Big Data",
+        "Hadoop Ecosystem",
+        "HDFS and MapReduce",
+        "NoSQL Databases",
+        "Cloud Computing Models",
+        "Virtualization",
+        "Cloud Deployment Models",
+        "AWS Services",
+        "Cloud Security",
+        "Big Data Analytics",
+    ),
+    "CM-503 Android Programming": (
+        "Android Architecture",
+        "Activity Lifecycle",
+        "Intents and Intent Filters",
+        "User Interface Design",
+        "Fragments",
+        "Data Storage (SQLite, SharedPreferences)",
+        "Services and Broadcast Receivers",
+        "Content Providers",
+        "Google Maps Integration",
+        "Publishing to Play Store",
+    ),
+    "CM-504 Internet Of Things": (
+        "IoT Architecture",
+        "Sensors and Actuators",
+        "Microcontrollers (Arduino, Raspberry Pi)",
+        "Communication Protocols (MQTT, CoAP, HTTP)",
+        "Cloud IoT Platforms",
+        "Smart Home Automation",
+        "Industrial IoT",
+        "IoT Security",
+        "Embedded C Programming",
+        "Edge Computing",
+    ),
+    "CM-505 Python programming": (
+        "Python Basics and Syntax",
+        "Control Flow and Loops",
+        "Functions and Modules",
+        "Object-Oriented Programming",
+        "File Handling",
+        "Exception Handling",
+        "Data Structures (Lists, Tuples, Dictionaries, Sets)",
+        "Regular Expressions",
+        "Working with Libraries (NumPy, Pandas)",
+        "Python for Web Development",
+    ),
+}
+
 DIFFICULTY_LEVELS = ("Easy", "Medium", "Hard")
 
 # Local models on modest laptops can take well over a minute to answer.
@@ -452,7 +525,9 @@ def _evidence_excerpt(sentence: str, limit: int = 220) -> str:
     return sentence[: limit - 3].rsplit(" ", 1)[0] + "..."
 
 
-def _operation_name(sentence: str) -> str:
+def _operation_name(sentence: str | None) -> str:
+    if not sentence:
+        return "operation"
     match = re.search(
         r"\b(push|pop|enqueue|dequeue|insert|insertion|delete|deletion|remove|"
         r"search|sort|traverse|add|adds|removes|stores|retrieves)\b",
@@ -497,195 +572,199 @@ def _short_question(
     evidence: str | None,
     index: int,
     difficulty: str,
+    kind: str | None = None,
 ) -> str:
-    if evidence:
+    if kind is None and evidence:
         kind = _evidence_kind(evidence)
-        operation = _operation_name(evidence)
-        prompts = {
-            "ordering": {
-                "Easy": (
-                    "Which item is removed first from {topic}? Explain the ordering rule.",
-                    "State the order followed by {topic} and illustrate it with two items.",
-                    "What does the ordering rule of {topic} determine?",
-                    "Give a simple example showing the order in which {topic} handles items.",
-                ),
-                "Medium": (
-                    "Trace three operations on {topic} and explain how its ordering rule determines the result.",
-                    "Compare the ordering rule of {topic} with {related_topic} using an example.",
-                    "Apply the ordering rule of {topic} to a sequence of operations and show the final result.",
-                    "Explain why the ordering rule of {topic} matters in the lesson example.",
-                ),
-                "Hard": (
-                    "Analyze how the ordering rule of {topic} affects its use; compare it with {related_topic}.",
-                    "Evaluate a situation where the ordering rule of {topic} is unsuitable and justify an alternative.",
-                    "Predict the result of a complex sequence using {topic}, and explain each step.",
-                    "Assess the consequences of changing the ordering rule used by {topic}.",
-                ),
-            },
-            "components": {
-                "Easy": (
-                    "Name two components of {topic} and state the role of each.",
-                    "Identify a component of {topic} mentioned in the lesson.",
-                    "State how one component contributes to {topic}.",
-                    "List two parts of {topic} described in the lesson.",
-                ),
-                "Medium": (
-                    "Explain how the components of {topic} work together, using a lesson example.",
-                    "Describe what would happen if one component of {topic} changed.",
-                    "Explain the relationship between two components of {topic}.",
-                    "Apply the lesson's description of {topic} to a simple example.",
-                ),
-                "Hard": (
-                    "Evaluate how changing one component of {topic} would affect the whole system.",
-                    "Assess which component is most important to {topic} and justify your answer.",
-                    "Analyze a failure in one component of {topic} and explain its consequences.",
-                    "Propose an improvement to {topic} and justify it using the lesson.",
-                ),
-            },
-            "operation": {
-                "Easy": (
-                    "What does the {operation} operation do in {topic}?",
-                    "State the purpose of the {operation} operation in {topic}.",
-                    "Describe the result of performing {operation} on {topic}.",
-                    "Give a simple example of the {operation} operation in {topic}.",
-                ),
-                "Medium": (
-                    "Describe the {operation} operation in {topic} step by step and show its effect.",
-                    "Trace the {operation} operation on a suitable example of {topic}.",
-                    "Explain how the {operation} operation changes the state of {topic}.",
-                    "Apply the {operation} operation to a new case and explain the result.",
-                ),
-                "Hard": (
-                    "Analyze the edge cases of the {operation} operation in {topic} and explain their consequences.",
-                    "Evaluate the {operation} operation in {topic}; discuss failure cases and propose handling.",
-                    "Compare alternative ways to perform {operation} on {topic} and justify one.",
-                    "Assess the effect of repeated {operation} operations on {topic}, using a complex example.",
-                ),
-            },
-            "cause_effect": {
-                "Easy": (
-                    "State one cause and one effect related to {topic}.",
-                    "Identify an effect of {topic} described in the lesson.",
-                    "What factor leads to the result described for {topic}?",
-                    "Give one example of a cause or consequence of {topic}.",
-                ),
-                "Medium": (
-                    "Explain the cause-and-effect relationship involving {topic} described in the lesson.",
-                    "Analyze how one factor related to {topic} produces the stated consequence.",
-                    "Trace the sequence of causes and effects connected to {topic}.",
-                    "Explain the relationship between {topic} and its consequences using an example.",
-                ),
-                "Hard": (
-                    "Assess the relative importance of the causes and effects associated with {topic}.",
-                    "Evaluate whether the lesson provides sufficient evidence for the stated effect of {topic}.",
-                    "Compare two causes of {topic} and justify which had the greater impact.",
-                    "Develop a reasoned explanation of the long-term consequences of {topic}.",
-                ),
-            },
-            "application": {
-                "Easy": (
-                    "What is {topic} used for? Give one example from the lesson.",
-                    "Name one application of {topic} described in the lesson.",
-                    "State one situation in which {topic} is used.",
-                    "Explain the purpose of {topic} in one example.",
-                ),
-                "Medium": (
-                    "Explain why {topic} is suitable for the application discussed in the lesson.",
-                    "Apply {topic} to a new example similar to the one in the lesson.",
-                    "Explain how the application of {topic} produces the stated result.",
-                    "Compare two uses of {topic} and explain their differences.",
-                ),
-                "Hard": (
-                    "Evaluate the suitability and limitations of {topic} for the application in the lesson.",
-                    "Propose an alternative application of {topic} and justify its value.",
-                    "Assess the consequences of using {topic} in a different context.",
-                    "Critically compare the lesson's application of {topic} with an alternative.",
-                ),
-            },
-            "event": {
-                "Easy": (
-                    "State when or where the event related to {topic} took place.",
-                    "Name one important person or place connected to {topic}.",
-                    "State one key event associated with {topic}.",
-                    "Give one fact about the time period of {topic}.",
-                ),
-                "Medium": (
-                    "Explain the causes and consequences of the event related to {topic}.",
-                    "Describe how one event led to another in the history of {topic}.",
-                    "Explain the importance of a person or event connected to {topic}.",
-                    "Compare two events or stages associated with {topic}.",
-                ),
-                "Hard": (
-                    "Evaluate the significance of the event related to {topic}, using lesson evidence.",
-                    "Assess the relative importance of two causes of {topic}.",
-                    "Compare alternative interpretations of {topic} and justify one.",
-                    "Analyze the short- and long-term consequences of {topic}.",
-                ),
-            },
-            "definition": {
-                "Easy": (
-                    "Define {topic} and list two features given in the lesson.",
-                    "State the main purpose of {topic}.",
-                    "Give two characteristics of {topic} described in the lesson.",
-                    "Explain one key term used to describe {topic}.",
-                ),
-                "Medium": (
-                    "Explain how the defining features of {topic} distinguish it from {related_topic}.",
-                    "Explain the importance of two defining features of {topic}.",
-                    "Compare the lesson's definition of {topic} with {related_topic}.",
-                    "Apply the definition of {topic} to a suitable example.",
-                ),
-                "Hard": (
-                    "Evaluate the significance of the definition and features of {topic}, supporting your view with lesson facts.",
-                    "Assess whether the definition of {topic} covers its important characteristics.",
-                    "Compare competing explanations of {topic} and defend the better-supported one.",
-                    "Evaluate the importance of {topic} in the wider subject.",
-                ),
-            },
-            "fact": {
-                "Easy": (
-                    "State the key fact about {topic} explained in the lesson.",
-                    "Describe one important feature of {topic}.",
-                    "Give one example of {topic} from the lesson.",
-                    "Explain one key term associated with {topic}.",
-                ),
-                "Medium": (
-                    "Explain the importance of the lesson fact associated with {topic}.",
-                    "Describe how the lesson's fact about {topic} affects a related idea.",
-                    "Apply a fact about {topic} from the lesson to an example.",
-                    "Explain how two facts about {topic} are connected.",
-                ),
-                "Hard": (
-                    "Critically assess the lesson's claim about {topic} and support your conclusion.",
-                    "Evaluate the evidence supporting a claim about {topic}.",
-                    "Compare two claims about {topic} and justify which is stronger.",
-                    "Develop a reasoned conclusion about {topic} using lesson evidence.",
-                ),
-            },
-        }
-        return prompts[kind][difficulty][index].format(
-            topic=topic, related_topic=related_topic, evidence=evidence,
+    operation = _operation_name(evidence)
+
+    kind_prompts = {
+        "ordering": {
+            "Easy": (
+                "Which item is removed first from {topic}? Explain the ordering rule.",
+                "State the order followed by {topic} and illustrate it with two items.",
+                "What does the ordering rule of {topic} determine?",
+                "Give a simple example showing the order in which {topic} handles items.",
+            ),
+            "Medium": (
+                "Trace three operations on {topic} and explain how its ordering rule determines the result.",
+                "Compare the ordering rule of {topic} with {related_topic} using an example.",
+                "Apply the ordering rule of {topic} to a sequence of operations and show the final result.",
+                "Explain why the ordering rule of {topic} matters in the lesson example.",
+            ),
+            "Hard": (
+                "Analyze how the ordering rule of {topic} affects its use; compare it with {related_topic}.",
+                "Evaluate a situation where the ordering rule of {topic} is unsuitable and justify an alternative.",
+                "Predict the result of a complex sequence using {topic}, and explain each step.",
+                "Assess the consequences of changing the ordering rule used by {topic}.",
+            ),
+        },
+        "components": {
+            "Easy": (
+                "Name two components of {topic} and state the role of each.",
+                "Identify a component of {topic} mentioned in the lesson.",
+                "State how one component contributes to {topic}.",
+                "List two parts of {topic} described in the lesson.",
+            ),
+            "Medium": (
+                "Explain how the components of {topic} work together, using a lesson example.",
+                "Describe what would happen if one component of {topic} changed.",
+                "Explain the relationship between two components of {topic}.",
+                "Apply the lesson's description of {topic} to a simple example.",
+            ),
+            "Hard": (
+                "Evaluate how changing one component of {topic} would affect the whole system.",
+                "Assess which component is most important to {topic} and justify your answer.",
+                "Analyze a failure in one component of {topic} and explain its consequences.",
+                "Propose an improvement to {topic} and justify it using the lesson.",
+            ),
+        },
+        "operation": {
+            "Easy": (
+                "What does the {operation} operation do in {topic}?",
+                "State the purpose of the {operation} operation in {topic}.",
+                "Describe the result of performing {operation} on {topic}.",
+                "Give a simple example of the {operation} operation in {topic}.",
+            ),
+            "Medium": (
+                "Describe the {operation} operation in {topic} step by step and show its effect.",
+                "Trace the {operation} operation on a suitable example of {topic}.",
+                "Explain how the {operation} operation changes the state of {topic}.",
+                "Apply the {operation} operation to a new case and explain the result.",
+            ),
+            "Hard": (
+                "Analyze the edge cases of the {operation} operation in {topic} and explain their consequences.",
+                "Evaluate the {operation} operation in {topic}; discuss failure cases and propose handling.",
+                "Compare alternative ways to perform {operation} on {topic} and justify one.",
+                "Assess the effect of repeated {operation} operations on {topic}, using a complex example.",
+            ),
+        },
+        "cause_effect": {
+            "Easy": (
+                "State one cause and one effect related to {topic}.",
+                "Identify an effect of {topic} described in the lesson.",
+                "What factor leads to the result described for {topic}?",
+                "Give one example of a cause or consequence of {topic}.",
+            ),
+            "Medium": (
+                "Explain the cause-and-effect relationship involving {topic} described in the lesson.",
+                "Analyze how one factor related to {topic} produces the stated consequence.",
+                "Trace the sequence of causes and effects connected to {topic}.",
+                "Explain the relationship between {topic} and its consequences using an example.",
+            ),
+            "Hard": (
+                "Assess the relative importance of the causes and effects associated with {topic}.",
+                "Evaluate whether the lesson provides sufficient evidence for the stated effect of {topic}.",
+                "Compare two causes of {topic} and justify which had the greater impact.",
+                "Develop a reasoned explanation of the long-term consequences of {topic}.",
+            ),
+        },
+        "application": {
+            "Easy": (
+                "What is {topic} used for? Give one example from the lesson.",
+                "Name one application of {topic} described in the lesson.",
+                "State one situation in which {topic} is used.",
+                "Explain the purpose of {topic} in one example.",
+            ),
+            "Medium": (
+                "Explain why {topic} is suitable for the application discussed in the lesson.",
+                "Apply {topic} to a new example similar to the one in the lesson.",
+                "Explain how the application of {topic} produces the stated result.",
+                "Compare two uses of {topic} and explain their differences.",
+            ),
+            "Hard": (
+                "Evaluate the suitability and limitations of {topic} for the application in the lesson.",
+                "Propose an alternative application of {topic} and justify its value.",
+                "Assess the consequences of using {topic} in a different context.",
+                "Critically compare the lesson's application of {topic} with an alternative.",
+            ),
+        },
+        "event": {
+            "Easy": (
+                "State when or where the event related to {topic} took place.",
+                "Name one important person or place connected to {topic}.",
+                "State one key event associated with {topic}.",
+                "Give one fact about the time period of {topic}.",
+            ),
+            "Medium": (
+                "Explain the causes and consequences of the event related to {topic}.",
+                "Describe how one event led to another in the history of {topic}.",
+                "Explain the importance of a person or event connected to {topic}.",
+                "Compare two events or stages associated with {topic}.",
+            ),
+            "Hard": (
+                "Evaluate the significance of the event related to {topic}, using lesson evidence.",
+                "Assess the relative importance of two causes of {topic}.",
+                "Compare alternative interpretations of {topic} and justify one.",
+                "Analyze the short- and long-term consequences of {topic}.",
+            ),
+        },
+        "definition": {
+            "Easy": (
+                "Define {topic} and list two features given in the lesson.",
+                "State the main purpose of {topic}.",
+                "Give two characteristics of {topic} described in the lesson.",
+                "Explain one key term used to describe {topic}.",
+            ),
+            "Medium": (
+                "Explain how the defining features of {topic} distinguish it from {related_topic}.",
+                "Explain the importance of two defining features of {topic}.",
+                "Compare the lesson's definition of {topic} with {related_topic}.",
+                "Apply the definition of {topic} to a suitable example.",
+            ),
+            "Hard": (
+                "Evaluate the significance of the definition and features of {topic}, supporting your view with lesson facts.",
+                "Assess whether the definition of {topic} covers its important characteristics.",
+                "Compare competing explanations of {topic} and defend the better-supported one.",
+                "Evaluate the importance of {topic} in the wider subject.",
+            ),
+        },
+        "fact": {
+            "Easy": (
+                "State the key fact about {topic} explained in the lesson.",
+                "Describe one important feature of {topic}.",
+                "Give one example of {topic} from the lesson.",
+                "Explain one key term associated with {topic}.",
+            ),
+            "Medium": (
+                "Explain the importance of the lesson fact associated with {topic}.",
+                "Describe how the lesson's fact about {topic} affects a related idea.",
+                "Apply a fact about {topic} from the lesson to an example.",
+                "Explain how two facts about {topic} are connected.",
+            ),
+            "Hard": (
+                "Critically assess the lesson's claim about {topic} and support your conclusion.",
+                "Evaluate the evidence supporting a claim about {topic}.",
+                "Compare two claims about {topic} and justify which is stronger.",
+                "Develop a reasoned conclusion about {topic} using lesson evidence.",
+            ),
+        },
+    }
+
+    if kind and kind in kind_prompts:
+        return kind_prompts[kind][difficulty][index].format(
+            topic=topic, related_topic=related_topic, evidence=evidence or "",
             operation=operation,
         )
 
     prompts = {
         "Easy": (
-            "Explain the basic idea of {topic} and give a simple example.",
-            "State the main purpose of {topic}.",
-            "Describe one basic operation performed using {topic}.",
-            "Give one common use of {topic}.",
+            "Define {topic} and state its key characteristics with a clear example.",
+            "Explain the main purpose of {topic} and why it is important in this subject.",
+            "Describe one fundamental operation of {topic} with a step-by-step illustration.",
+            "State one practical application of {topic} and explain its relevance.",
         ),
         "Medium": (
-            "Analyze the main causes, factors, or features of {topic} and explain their effects.",
-            "Compare {topic} with {related_topic}, supporting your answer with examples.",
-            "Apply an important idea from {topic} to a suitable case and explain the result.",
-            "Explain how two important ideas within {topic} are related.",
+            "Analyze the core principles of {topic} and explain how they are applied in real-world scenarios.",
+            "Compare {topic} with {related_topic}, highlighting similarities and differences with examples.",
+            "Apply an important concept from {topic} to solve a practical problem and explain the result.",
+            "Explain how two key ideas within {topic} are interconnected and why that matters.",
         ),
         "Hard": (
-            "Critically evaluate the significance of {topic}, using evidence and examples.",
-            "Compare alternative interpretations of {topic} and defend a conclusion.",
-            "Assess the broader impact and limitations of {topic}, citing evidence.",
-            "Develop and defend a reasoned argument about {topic}, citing supporting evidence.",
+            "Critically evaluate the significance of {topic}, using concrete examples and sound reasoning.",
+            "Compare alternative interpretations or approaches to {topic} and defend the better one with justification.",
+            "Assess the broader impact, benefits, and limitations of {topic}, citing relevant evidence.",
+            "Develop and defend a reasoned argument about {topic}, addressing possible counterpoints.",
         ),
     }
     return prompts[difficulty][index].format(
@@ -747,9 +826,10 @@ def _programming_task(topic: str, difficulty: str) -> str:
 
 
 def _long_content_question(
-    topic: str, related_topic: str, evidence: str, difficulty: str
+    topic: str, related_topic: str, evidence: str | None, difficulty: str, kind: str | None = None
 ) -> str:
-    kind = _evidence_kind(evidence)
+    if kind is None and evidence:
+        kind = _evidence_kind(evidence)
     operation = _operation_name(evidence)
     prompts = {
         "ordering": {
@@ -807,21 +887,23 @@ def _long_question_options(
     include_programming: bool,
     programming_language: str,
     programming_topic: str,
+    kind: str | None = None,
 ) -> tuple[str, str]:
     question_related_topic = (
         related_topic
         if related_topic.casefold() != topic.casefold()
         else "a related concept"
     )
-    if evidence:
+    if evidence or kind:
         option_a = _long_content_question(
-            topic, question_related_topic, evidence, difficulty
+            topic, question_related_topic, evidence, difficulty, kind=kind
         )
         theory_option_b = _long_content_question(
             related_topic,
             question_related_topic,
             related_evidence or evidence,
             difficulty,
+            kind=kind,
         )
     else:
         theory_options = {
@@ -889,6 +971,26 @@ def _build_long_options(
     programming_language: str,
 ) -> list[tuple[str, str]]:
     options = []
+    # Rotate question kinds so Section B is not all the same type when evidence maps to one kind.
+    long_kinds: list[str | None] = []
+    for index in range(3):
+        topic = topics[index % len(topics)]
+        evidence = None
+        if evidence_by_topic:
+            ev_list = evidence_by_topic.get(topic, [])
+            evidence = _evidence_excerpt(ev_list[index % len(ev_list)]) if ev_list else None
+        long_kinds.append(_evidence_kind(evidence) if evidence else None)
+    resolved = [k for k in long_kinds if k is not None]
+    if resolved:
+        if len(set(resolved)) == 1:
+            base_kind = resolved[0]
+            rotated = [base_kind]
+            for k in QUESTION_KINDS:
+                if k != base_kind and len(rotated) < 3:
+                    rotated.append(k)
+            long_kinds = rotated
+    else:
+        long_kinds = list(QUESTION_KINDS[:3])
     for index in range(3):
         topic = topics[index % len(topics)]
         programming_topic = topics[(index + 1) % len(topics)]
@@ -913,6 +1015,7 @@ def _build_long_options(
                 include_programming,
                 programming_language,
                 programming_topic,
+                kind=long_kinds[index],
             )
         )
     return options
@@ -1081,6 +1184,28 @@ def build_midterm_paper(
 
     fill_questions = _fill_in_questions(source_text, clean_topics)
     short_questions = []
+    # Pick a question kind for each of Q2-Q5. Rotate kinds so the four questions
+    # are not all the same type — whether or not lesson evidence is available.
+    short_kinds: list[str | None] = []
+    for index in range(4):
+        topic = clean_topics[index % len(clean_topics)]
+        evidence = None
+        if evidence_by_topic:
+            ev_list = evidence_by_topic.get(topic, [])
+            evidence = _evidence_excerpt(ev_list[index % len(ev_list)]) if ev_list else None
+        short_kinds.append(_evidence_kind(evidence) if evidence else None)
+    resolved = [k for k in short_kinds if k is not None]
+    if resolved:
+        if len(set(resolved)) == 1:
+            base_kind = resolved[0]
+            rotated = [base_kind]
+            for k in QUESTION_KINDS:
+                if k != base_kind and len(rotated) < 4:
+                    rotated.append(k)
+            short_kinds = rotated
+    else:
+        # No evidence at all: assign a different kind to each question.
+        short_kinds = list(QUESTION_KINDS[:4])
     for index in range(4):
         topic = clean_topics[index % len(clean_topics)]
         related_topic = clean_topics[(index + 1) % len(clean_topics)]
@@ -1088,11 +1213,12 @@ def build_midterm_paper(
             related_topic = "another approach"
         evidence = None
         if evidence_by_topic:
-            evidence = _evidence_excerpt(
-                evidence_by_topic[topic][index % len(evidence_by_topic[topic])]
-            )
+            ev_list = evidence_by_topic.get(topic, [])
+            evidence = _evidence_excerpt(ev_list[index % len(ev_list)]) if ev_list else None
         short_questions.append(
-            _short_question(topic, related_topic, evidence, index, difficulty)
+            _short_question(
+                topic, related_topic, evidence, index, difficulty, kind=short_kinds[index]
+            )
         )
 
     long_options = _build_long_options(
@@ -1153,13 +1279,38 @@ class QuestionPaperGenerator(tk.Frame):
     def __init__(self, master: tk.Misc) -> None:
         super().__init__(master, bg=COLORS["background"])
         self.columnconfigure(0, weight=1)
+        self.rowconfigure(6, weight=1)
         self.pdf_paths: tuple[str, ...] = ()
         self.paper: str | None = None
         self._generating = False
         self._results: queue.Queue[tuple[str, str]] = queue.Queue()
         self._poll_job = None
+        self.selected_topics: list[str] = []
         self._build_form()
         self._build_preview()
+
+    def _section_label(self, parent: tk.Misc, text: str) -> tk.Label:
+        return tk.Label(
+            parent,
+            text=text,
+            bg=COLORS["surface"],
+            fg=COLORS["secondary"],
+            font=("Segoe UI", 8, "bold"),
+            anchor="w",
+        )
+
+    def _entry(self, parent: tk.Misc, variable: tk.Variable, **extra) -> tk.Entry:
+        return tk.Entry(
+            parent,
+            textvariable=variable,
+            bg="#FFFFFF",
+            fg=COLORS["text"],
+            relief="solid",
+            bd=1,
+            highlightthickness=0,
+            font=("Segoe UI", 10),
+            **extra,
+        )
 
     def _build_form(self) -> None:
         tk.Label(
@@ -1169,7 +1320,8 @@ class QuestionPaperGenerator(tk.Frame):
             fg=COLORS["text"],
             font=("Segoe UI", 18, "bold"),
             anchor="w",
-        ).grid(row=0, column=0, sticky="w")
+        ).grid(row=0, column=0, sticky="w", pady=(0, 2))
+
         tk.Label(
             self,
             text=(
@@ -1183,15 +1335,12 @@ class QuestionPaperGenerator(tk.Frame):
             anchor="w",
             wraplength=900,
             justify="left",
-        ).grid(row=1, column=0, sticky="w", pady=(4, 12))
+        ).grid(row=1, column=0, sticky="w", pady=(0, 14))
 
-        fields = tk.Frame(self, bg=COLORS["surface"], padx=14, pady=10)
-        fields.grid(row=2, column=0, sticky="ew")
-        fields.columnconfigure(1, weight=1)
-        fields.columnconfigure(3, weight=1)
         self.variables = {
+            "course": tk.StringVar(value=DCME_COURSE),
+            "class": tk.StringVar(value=DCME_CLASS),
             "subject": tk.StringVar(value=""),
-            "course": tk.StringVar(value=""),
             "duration": tk.StringVar(value="90 minutes"),
             "difficulty": tk.StringVar(value="Medium"),
             "programming_language": tk.StringVar(value="Python"),
@@ -1202,80 +1351,166 @@ class QuestionPaperGenerator(tk.Frame):
             ),
             "ollama_model": tk.StringVar(value=os.getenv("OLLAMA_MODEL") or "llama3.2"),
         }
-        for label, key, row, column in (
-            ("Subject", "subject", 0, 0),
-            ("Course / Class", "course", 0, 2),
-            ("Duration", "duration", 1, 0),
-        ):
-            tk.Label(
-                fields,
-                text=label,
-                bg=COLORS["surface"],
-                fg=COLORS["secondary"],
-                font=("Segoe UI", 9, "bold"),
-                anchor="w",
-            ).grid(row=row, column=column, sticky="w", padx=(0, 8), pady=4)
-            tk.Entry(
-                fields,
-                textvariable=self.variables[key],
-                bg="#FFFFFF",
-                fg=COLORS["text"],
-                relief="flat",
-                bd=0,
-                highlightthickness=1,
-                highlightbackground=COLORS["border"],
-                highlightcolor=COLORS["accent"],
-                font=("Segoe UI", 10),
-            ).grid(
-                row=row,
-                column=column + 1,
-                sticky="ew",
-                padx=(0, 14 if column == 0 else 0),
-                pady=4,
-                ipady=4,
-            )
+
+        # ---------------- Card 1: Paper Details ----------------
+        details_card = tk.Frame(self, bg=COLORS["surface"], padx=16, pady=14)
+        details_card.grid(row=2, column=0, sticky="ew", pady=(0, 10))
+        details_card.columnconfigure(1, weight=1)
+        details_card.columnconfigure(3, weight=1)
+
+        self._section_label(details_card, "Paper Details").grid(
+            row=0, column=0, columnspan=4, sticky="w", pady=(0, 8)
+        )
 
         tk.Label(
-            fields,
-            text="Difficulty",
+            details_card,
+            text="Course",
+            bg=COLORS["surface"],
+            fg=COLORS["secondary"],
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+        ).grid(row=1, column=0, sticky="w", padx=(0, 8), pady=4)
+        course_combo = ttk.Combobox(
+            details_card,
+            textvariable=self.variables["course"],
+            values=(DCME_COURSE,),
+            state="readonly",
+            width=26,
+        )
+        course_combo.grid(row=1, column=1, sticky="ew", padx=(0, 14), pady=4, ipady=4)
+
+        tk.Label(
+            details_card,
+            text="Class",
             bg=COLORS["surface"],
             fg=COLORS["secondary"],
             font=("Segoe UI", 9, "bold"),
             anchor="w",
         ).grid(row=1, column=2, sticky="w", padx=(0, 8), pady=4)
-        ttk.Combobox(
-            fields,
-            textvariable=self.variables["difficulty"],
-            values=DIFFICULTY_LEVELS,
+        class_combo = ttk.Combobox(
+            details_card,
+            textvariable=self.variables["class"],
+            values=(DCME_CLASS,),
             state="readonly",
             width=12,
-        ).grid(row=1, column=3, sticky="ew", pady=4)
+        )
+        class_combo.grid(row=1, column=3, sticky="ew", pady=4, ipady=4)
 
         tk.Label(
-            fields,
-            text="Topics / lessons (comma or newline separated)",
+            details_card,
+            text="Subject",
             bg=COLORS["surface"],
             fg=COLORS["secondary"],
             font=("Segoe UI", 9, "bold"),
             anchor="w",
-        ).grid(row=2, column=0, columnspan=4, sticky="w", pady=(8, 3))
+        ).grid(row=2, column=0, sticky="w", padx=(0, 8), pady=4)
+        self.subject_combo = ttk.Combobox(
+            details_card,
+            textvariable=self.variables["subject"],
+            values=tuple(DCME_SUBJECTS.keys()),
+            state="readonly",
+            width=26,
+        )
+        self.subject_combo.grid(row=2, column=1, sticky="ew", padx=(0, 14), pady=4, ipady=4)
+        self.subject_combo.bind("<<ComboboxSelected>>", self._on_subject_selected)
+
+        tk.Label(
+            details_card,
+            text="Duration",
+            bg=COLORS["surface"],
+            fg=COLORS["secondary"],
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+        ).grid(row=2, column=2, sticky="w", padx=(0, 8), pady=4)
+        self._entry(details_card, self.variables["duration"]).grid(
+            row=2, column=3, sticky="ew", pady=4, ipady=4
+        )
+
+        tk.Label(
+            details_card,
+            text="Difficulty",
+            bg=COLORS["surface"],
+            fg=COLORS["secondary"],
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+        ).grid(row=3, column=0, sticky="w", padx=(0, 8), pady=4)
+        ttk.Combobox(
+            details_card,
+            textvariable=self.variables["difficulty"],
+            values=DIFFICULTY_LEVELS,
+            state="readonly",
+            width=12,
+        ).grid(row=3, column=1, sticky="ew", padx=(0, 14), pady=4)
+
+        # ---------------- Card 2: Source ----------------
+        source_card = tk.Frame(self, bg=COLORS["surface"], padx=16, pady=14)
+        source_card.grid(row=3, column=0, sticky="ew", pady=(0, 10))
+        source_card.columnconfigure(0, weight=1)
+
+        self._section_label(source_card, "Source").grid(
+            row=0, column=0, sticky="w", pady=(0, 8)
+        )
+
+        tk.Label(
+            source_card,
+            text="Topics",
+            bg=COLORS["surface"],
+            fg=COLORS["secondary"],
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+        ).grid(row=1, column=0, sticky="w", pady=(0, 3))
+        topic_row = tk.Frame(source_card, bg=COLORS["surface"])
+        topic_row.grid(row=2, column=0, sticky="ew", pady=(0, 10))
+        topic_row.columnconfigure(0, weight=1)
+        self.topics_combo = ttk.Combobox(
+            topic_row,
+            values=(),
+            state="readonly",
+            width=40,
+            font=("Segoe UI", 9),
+        )
+        self.topics_combo.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self.topics_combo.bind("<<ComboboxSelected>>", self._on_topic_selected)
+        tk.Button(
+            topic_row,
+            text="+ Add",
+            command=self._add_selected_topic,
+            bg=COLORS["tint"],
+            fg=COLORS["accent_hover"],
+            activebackground="#CDEBE6",
+            activeforeground=COLORS["accent_hover"],
+            relief="flat",
+            bd=0,
+            padx=10,
+            pady=4,
+            font=("Segoe UI", 9, "bold"),
+            cursor="hand2",
+        ).grid(row=0, column=1, sticky="w")
+
+        tk.Label(
+            source_card,
+            text="Selected topics (comma separated)",
+            bg=COLORS["surface"],
+            fg=COLORS["secondary"],
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+        ).grid(row=3, column=0, sticky="w", pady=(0, 3))
         self.topics_input = tk.Text(
-            fields,
+            source_card,
             height=2,
             wrap="word",
             bg="#FFFFFF",
             fg=COLORS["text"],
-            relief="flat",
-            bd=0,
-            highlightthickness=1,
-            highlightbackground=COLORS["border"],
-            highlightcolor=COLORS["accent"],
+            relief="solid",
+            bd=1,
+            highlightthickness=0,
             font=("Segoe UI", 9),
         )
-        self.topics_input.grid(row=3, column=0, columnspan=4, sticky="ew")
+        self.topics_input.grid(row=4, column=0, sticky="ew")
 
-        source_row = tk.Frame(fields, bg=COLORS["surface"])
-        source_row.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(8, 0))
+        source_row = tk.Frame(source_card, bg=COLORS["surface"])
+        source_row.grid(row=5, column=0, sticky="ew")
+        source_row.columnconfigure(1, weight=1)
         tk.Button(
             source_row,
             text="Choose Lesson PDFs",
@@ -1290,7 +1525,7 @@ class QuestionPaperGenerator(tk.Frame):
             pady=6,
             font=("Segoe UI", 9, "bold"),
             cursor="hand2",
-        ).pack(side="left")
+        ).grid(row=0, column=0, sticky="w")
         self.pdf_status = tk.Label(
             source_row,
             text="No PDFs selected",
@@ -1299,11 +1534,20 @@ class QuestionPaperGenerator(tk.Frame):
             font=("Segoe UI", 8),
             anchor="w",
         )
-        self.pdf_status.pack(side="left", padx=(10, 0), fill="x", expand=True)
+        self.pdf_status.grid(row=0, column=1, sticky="w", padx=(10, 0))
+
+        # ---------------- Card 3: Options ----------------
+        options_card = tk.Frame(self, bg=COLORS["surface"], padx=16, pady=14)
+        options_card.grid(row=4, column=0, sticky="ew", pady=(0, 14))
+        options_card.columnconfigure(3, weight=1)
+
+        self._section_label(options_card, "Options").grid(
+            row=0, column=0, columnspan=4, sticky="w", pady=(0, 8)
+        )
 
         self.include_programming = tk.BooleanVar(value=False)
-        tk.Checkbutton(
-            fields,
+        self.programming_chk = tk.Checkbutton(
+            options_card,
             text="Include programming choices (computing subjects)",
             variable=self.include_programming,
             command=self._toggle_programming_options,
@@ -1313,35 +1557,27 @@ class QuestionPaperGenerator(tk.Frame):
             activeforeground=COLORS["text"],
             font=("Segoe UI", 9),
             anchor="w",
-        ).grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        )
+        self.programming_chk.grid(row=1, column=0, columnspan=2, sticky="w", pady=(0, 6))
+
         tk.Label(
-            fields,
+            options_card,
             text="Language",
             bg=COLORS["surface"],
             fg=COLORS["secondary"],
             font=("Segoe UI", 9, "bold"),
             anchor="w",
-        ).grid(row=5, column=2, sticky="w", padx=(0, 8), pady=(8, 0))
-        self.programming_language_entry = tk.Entry(
-            fields,
-            textvariable=self.variables["programming_language"],
-            bg="#FFFFFF",
-            fg=COLORS["text"],
-            relief="flat",
-            bd=0,
-            highlightthickness=1,
-            highlightbackground=COLORS["border"],
-            highlightcolor=COLORS["accent"],
-            font=("Segoe UI", 10),
-            state="disabled",
+        ).grid(row=1, column=2, sticky="w", padx=(0, 8), pady=(0, 6))
+        self.programming_language_entry = self._entry(
+            options_card, self.variables["programming_language"], state="disabled"
         )
         self.programming_language_entry.grid(
-            row=5, column=3, sticky="ew", pady=(8, 0), ipady=4
+            row=1, column=3, sticky="ew", pady=(0, 6), ipady=4
         )
 
         self.use_ollama = tk.BooleanVar(value=False)
-        tk.Checkbutton(
-            fields,
+        self.ollama_chk = tk.Checkbutton(
+            options_card,
             text="Generate with local Ollama AI",
             variable=self.use_ollama,
             command=self._toggle_ollama_options,
@@ -1350,56 +1586,43 @@ class QuestionPaperGenerator(tk.Frame):
             activebackground=COLORS["surface"],
             activeforeground=COLORS["text"],
             font=("Segoe UI", 9),
-        ).grid(row=6, column=0, columnspan=2, sticky="w", pady=(8, 0))
+            anchor="w",
+        )
+        self.ollama_chk.grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 6))
+
         tk.Label(
-            fields,
+            options_card,
             text="Ollama URL",
             bg=COLORS["surface"],
             fg=COLORS["secondary"],
             font=("Segoe UI", 9, "bold"),
             anchor="w",
-        ).grid(row=6, column=2, sticky="w", padx=(0, 8), pady=(8, 0))
-        self.ollama_url_entry = tk.Entry(
-            fields,
-            textvariable=self.variables["ollama_url"],
-            bg="#FFFFFF",
-            fg=COLORS["text"],
-            relief="flat",
-            bd=0,
-            highlightthickness=1,
-            highlightbackground=COLORS["border"],
-            highlightcolor=COLORS["accent"],
-            font=("Segoe UI", 10),
-            state="disabled",
+        ).grid(row=2, column=2, sticky="w", padx=(0, 8), pady=(0, 6))
+        self.ollama_url_entry = self._entry(
+            options_card, self.variables["ollama_url"], state="disabled"
         )
-        self.ollama_url_entry.grid(row=6, column=3, sticky="ew", pady=(8, 0), ipady=4)
+        self.ollama_url_entry.grid(
+            row=2, column=3, sticky="ew", pady=(0, 6), ipady=4
+        )
+
         tk.Label(
-            fields,
+            options_card,
             text="Ollama model",
             bg=COLORS["surface"],
             fg=COLORS["secondary"],
             font=("Segoe UI", 9, "bold"),
             anchor="w",
-        ).grid(row=7, column=0, sticky="w", pady=(6, 0))
-        self.ollama_model_entry = tk.Entry(
-            fields,
-            textvariable=self.variables["ollama_model"],
-            bg="#FFFFFF",
-            fg=COLORS["text"],
-            relief="flat",
-            bd=0,
-            highlightthickness=1,
-            highlightbackground=COLORS["border"],
-            highlightcolor=COLORS["accent"],
-            font=("Segoe UI", 10),
-            state="disabled",
+        ).grid(row=3, column=0, sticky="w", pady=(0, 0))
+        self.ollama_model_entry = self._entry(
+            options_card, self.variables["ollama_model"], state="disabled"
         )
         self.ollama_model_entry.grid(
-            row=7, column=1, sticky="ew", pady=(6, 0)
+            row=3, column=1, sticky="ew", pady=(0, 0), ipady=4
         )
 
+        # ---------------- Actions ----------------
         actions = tk.Frame(self, bg=COLORS["background"])
-        actions.grid(row=3, column=0, sticky="ew", pady=(10, 10))
+        actions.grid(row=5, column=0, sticky="ew", pady=(0, 10))
         self.generate_button = tk.Button(
             actions,
             text="Generate Mid Paper",
@@ -1411,7 +1634,7 @@ class QuestionPaperGenerator(tk.Frame):
             disabledforeground="#CFEDE9",
             relief="flat",
             bd=0,
-            padx=16,
+            padx=20,
             pady=8,
             font=("Segoe UI", 9, "bold"),
             cursor="hand2",
@@ -1427,7 +1650,7 @@ class QuestionPaperGenerator(tk.Frame):
             activeforeground=COLORS["text"],
             relief="flat",
             bd=0,
-            padx=14,
+            padx=16,
             pady=8,
             font=("Segoe UI", 9, "bold"),
             cursor="hand2",
@@ -1452,30 +1675,60 @@ class QuestionPaperGenerator(tk.Frame):
         self.ollama_url_entry.configure(state=state)
         self.ollama_model_entry.configure(state=state)
 
+    def _on_subject_selected(self, _event=None) -> None:
+        subject = self.variables["subject"].get()
+        topics = DCME_SUBJECTS.get(subject, ())
+        self.topics_combo.configure(values=topics)
+        self.topics_combo.set("")
+
+    def _on_topic_selected(self, _event=None) -> None:
+        pass  # topic is added via the + Add button
+
+    def _add_selected_topic(self) -> None:
+        if not hasattr(self, "selected_topics"):
+            self.selected_topics: list[str] = []
+        topic = self.topics_combo.get().strip()
+        if not topic:
+            return
+        if topic in self.selected_topics:
+            return
+        self.selected_topics.append(topic)
+        self._refresh_topics_text()
+        self.topics_combo.set("")
+
+    def _refresh_topics_text(self) -> None:
+        self.topics_input.delete("1.0", "end")
+        self.topics_input.insert("1.0", ", ".join(getattr(self, "selected_topics", [])))
+
+
     def _build_preview(self) -> None:
+        preview_card = tk.Frame(self, bg=COLORS["surface"], padx=16, pady=14)
+        preview_card.grid(row=6, column=0, sticky="nsew", pady=(0, 10))
+        preview_card.columnconfigure(0, weight=1)
+        preview_card.rowconfigure(1, weight=1)
+
         tk.Label(
-            self,
+            preview_card,
             text="PAPER PREVIEW",
-            bg=COLORS["background"],
+            bg=COLORS["surface"],
             fg=COLORS["muted"],
             font=("Segoe UI", 8, "bold"),
-        ).grid(row=4, column=0, sticky="w", pady=(0, 5))
+        ).grid(row=0, column=0, sticky="w", pady=(0, 6))
         self.preview = scrolledtext.ScrolledText(
-            self,
+            preview_card,
             height=15,
             wrap="word",
             bg="#FFFFFF",
             fg=COLORS["text"],
-            relief="flat",
-            bd=0,
-            highlightthickness=1,
-            highlightbackground=COLORS["border"],
-            highlightcolor=COLORS["accent"],
+            relief="solid",
+            bd=1,
+            highlightthickness=0,
             padx=12,
             pady=10,
             font=("Times New Roman", 10),
             state="disabled",
         )
+        self.preview.grid(row=1, column=0, sticky="nsew")
         self.preview.tag_configure(
             "title",
             justify="center",
@@ -1501,7 +1754,6 @@ class QuestionPaperGenerator(tk.Frame):
             justify="center",
             foreground=COLORS["muted"],
         )
-        self.preview.grid(row=5, column=0, sticky="ew")
         self._set_preview(
             "Enter topics or select one or more lesson PDFs, then click "
             "'Generate Mid Paper' to preview the exam."
