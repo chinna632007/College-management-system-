@@ -131,33 +131,54 @@ class DashboardPage(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         root = QVBoxLayout(self)
-        root.setContentsMargins(36, 30, 36, 36)
-        root.setSpacing(24)
-        root.addWidget(heading("Campus overview", "A clear view of your academic operations and daily workspaces."))
+        root.setContentsMargins(34, 30, 34, 36)
+        root.setSpacing(22)
+
+        intro = QVBoxLayout()
+        eyebrow = QLabel("CAMPUS CONTROL CENTER")
+        eyebrow.setObjectName("Eyebrow")
+        title = QLabel("Good to see you.")
+        title.setObjectName("PageTitle")
+        subtitle = QLabel("Your academic operations, organised in one place.")
+        subtitle.setObjectName("PageSubtitle")
+        intro.addWidget(eyebrow)
+        intro.addWidget(title)
+        intro.addWidget(subtitle)
+        root.addLayout(intro)
+
         hero = QFrame(self)
         hero.setObjectName("WelcomePanel")
-        hero_layout = QVBoxLayout(hero)
-        hero_layout.setContentsMargins(28, 25, 28, 25)
-        hero_layout.setSpacing(6)
-        hero_title = QLabel("Your campus. One organised workspace.")
+        hero_box = QHBoxLayout(hero)
+        hero_box.setContentsMargins(28, 25, 28, 25)
+        copy = QVBoxLayout()
+        overline = QLabel("THE CAMPUS WORKSPACE")
+        overline.setObjectName("HeroEyebrow")
+        hero_title = QLabel("Less admin. More teaching.")
         hero_title.setObjectName("WelcomeTitle")
-        hero_copy = QLabel("Create timetables, prepare examination papers and keep essential academic workflows within reach.")
-        hero_copy.setObjectName("WelcomeCopy")
-        hero_copy.setWordWrap(True)
-        hero_layout.addWidget(hero_title)
-        hero_layout.addWidget(hero_copy)
+        hero_title.setWordWrap(True)
+        hero_desc = QLabel("Plan schedules, prepare examination papers and manage daily academic workflows from one focused workspace.")
+        hero_desc.setObjectName("WelcomeCopy")
+        hero_desc.setWordWrap(True)
+        copy.addWidget(overline)
+        copy.addWidget(hero_title)
+        copy.addWidget(hero_desc)
+        hero_box.addLayout(copy, 1)
+        hero_mark = QLabel("CMS")
+        hero_mark.setObjectName("HeroMark")
+        hero_mark.setAlignment(Qt.AlignCenter)
+        hero_box.addWidget(hero_mark)
         root.addWidget(hero)
 
         stats = QGridLayout()
-        stats.setHorizontalSpacing(16)
-        stats.setVerticalSpacing(16)
-        self.stat_values = []
+        stats.setHorizontalSpacing(14)
+        stats.setVerticalSpacing(14)
         for i, (label, value, hint) in enumerate((
-            ("ACTIVE MODULES", "02", "Available workflows"),
-            ("TIMETABLE", "Ready", "Scheduling workspace"),
-            ("EXAM PAPERS", "Ready", "Question paper builder"),
+            ("AVAILABLE MODULES", "02", "Ready to use"),
+            ("SCHEDULING", "LIVE", "Timetable studio"),
+            ("EXAM PAPERS", "LIVE", "Question paper builder"),
         )):
-            p, box = card(self)
+            panel, box = card(self)
+            box.setSpacing(8)
             top = QLabel(label)
             top.setObjectName("Eyebrow")
             val = QLabel(value)
@@ -167,39 +188,41 @@ class DashboardPage(QWidget):
             box.addWidget(top)
             box.addWidget(val)
             box.addWidget(sub)
-            stats.addWidget(p, 0, i)
-            self.stat_values.append(val)
+            stats.addWidget(panel, 0, i)
         root.addLayout(stats)
 
-        title_row = QHBoxLayout()
-        title = QLabel("Workspaces")
-        title.setObjectName("SectionTitle")
-        title_row.addWidget(title)
-        title_row.addStretch()
-        root.addLayout(title_row)
+        section_row = QHBoxLayout()
+        section_title = QLabel("Your workspaces")
+        section_title.setObjectName("SectionTitle")
+        section_hint = QLabel("CHOOSE A MODULE")
+        section_hint.setObjectName("SectionHint")
+        section_row.addWidget(section_title)
+        section_row.addStretch()
+        section_row.addWidget(section_hint)
+        root.addLayout(section_row)
 
         grid = QGridLayout()
-        grid.setHorizontalSpacing(16)
-        grid.setVerticalSpacing(16)
-        cards = [
-            ("Timetable generator", "Build conflict-aware weekly schedules, manage subjects and staff, and export the final timetable.", "▦", "timetable", "Scheduling"),
-            ("Exam paper generator", "Create 40-mark papers from topics or lesson PDFs, with optional local Ollama generation.", "▤", "question_paper", "Examinations"),
-            ("CO's entry", "Course outcome management workspace.", "◎", "co_entry", "Academics"),
-            ("Admissions", "Student intake and admission records.", "＋", "admission", "Student services"),
-            ("Semester marks", "Enter and review semester assessment marks.", "▥", "semester_marks", "Assessments"),
-            ("Attendance", "Track and review class attendance.", "◷", "attendance", "Student services"),
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(14)
+        modules = [
+            ("01", "Timetable studio", "Build conflict-aware weekly schedules, manage subjects and faculty, and export the final timetable.", "timetable", "SCHEDULING"),
+            ("02", "Exam paper builder", "Create 40-mark papers from topics or lesson PDFs, with optional local Ollama generation.", "question_paper", "ASSESSMENTS"),
+            ("03", "Course outcomes", "Manage course outcome records and academic mapping.", "co_entry", "ACADEMICS"),
+            ("04", "Admissions", "Keep student intake and admission records organised.", "admission", "STUDENT SERVICES"),
+            ("05", "Semester marks", "Enter and review semester assessment marks.", "semester_marks", "ASSESSMENTS"),
+            ("06", "Attendance", "Track class attendance and review student records.", "attendance", "STUDENT SERVICES"),
         ]
-        for i, (name, desc, glyph, key, category) in enumerate(cards):
-            p, box = card(self)
-            p.setMinimumHeight(190)
+        for i, (number, name, desc, key, category) in enumerate(modules):
+            panel, box = card(self)
+            panel.setMinimumHeight(190)
+            box.setSpacing(10)
             top = QHBoxLayout()
-            icon = QLabel(glyph)
-            icon.setObjectName("ModuleIcon")
-            icon.setAlignment(Qt.AlignCenter)
-            top.addWidget(icon)
-            top.addStretch()
-            tag = QLabel(category.upper())
+            num = QLabel(number)
+            num.setObjectName("CardNumber")
+            tag = QLabel(category)
             tag.setObjectName("Tag")
+            top.addWidget(num)
+            top.addStretch()
             top.addWidget(tag)
             box.addLayout(top)
             name_lbl = QLabel(name)
@@ -210,15 +233,18 @@ class DashboardPage(QWidget):
             box.addWidget(name_lbl)
             box.addWidget(desc_lbl, 1)
             bottom = QHBoxLayout()
-            state = QLabel("AVAILABLE" if key in ("timetable", "question_paper") else "PLANNED")
-            state.setObjectName("Status")
+            available = key in ("timetable", "question_paper")
+            state = QLabel("AVAILABLE" if available else "IN DEVELOPMENT")
+            state.setObjectName("Status" if available else "PlannedStatus")
             bottom.addWidget(state)
             bottom.addStretch()
-            open_btn = make_button("Open workspace  →", key in ("timetable", "question_paper"))
-            open_btn.clicked.connect(lambda checked=False, k=key: self.navigate.emit(k))
-            bottom.addWidget(open_btn)
             box.addLayout(bottom)
-            grid.addWidget(p, i // 3, i % 3)
+            open_btn = make_button("Open workspace  →" if available else "Not available", available)
+            open_btn.setEnabled(available)
+            if available:
+                open_btn.clicked.connect(lambda checked=False, k=key: self.navigate.emit(k))
+            box.addWidget(open_btn)
+            grid.addWidget(panel, i // 3, i % 3)
         root.addLayout(grid)
         root.addStretch()
 
@@ -747,10 +773,11 @@ class CMSWindow(QMainWindow):
 
         self.sidebar = QFrame()
         self.sidebar.setObjectName("Sidebar")
-        self.sidebar.setFixedWidth(264)
+        self.sidebar.setFixedWidth(248)
         side = QVBoxLayout(self.sidebar)
-        side.setContentsMargins(22, 28, 22, 24)
-        side.setSpacing(10)
+        side.setContentsMargins(20, 26, 20, 22)
+        side.setSpacing(9)
+
         brand = QHBoxLayout()
         mark = QLabel("C")
         mark.setObjectName("BrandMark")
@@ -759,35 +786,40 @@ class CMSWindow(QMainWindow):
         brand_text = QVBoxLayout()
         name = QLabel("CAMPUS")
         name.setObjectName("BrandName")
-        caption = QLabel("MANAGEMENT SUITE")
+        caption = QLabel("CONTROL CENTER")
         caption.setObjectName("BrandCaption")
         brand_text.addWidget(name)
         brand_text.addWidget(caption)
         brand.addLayout(brand_text)
         brand.addStretch()
         side.addLayout(brand)
-        side.addSpacing(34)
-        section = QLabel("WORKSPACE")
+        side.addSpacing(38)
+
+        section = QLabel("NAVIGATION")
         section.setObjectName("NavSection")
         side.addWidget(section)
         self.nav_buttons = {}
         for key, label, glyph in MODULES:
-            btn = QPushButton(f"{glyph}   {label}")
+            btn = QPushButton(f"{glyph}    {label}")
             btn.setObjectName("NavButton")
             btn.setAccessibleName(label)
             btn.setToolTip(label)
-            btn.setMinimumHeight(44)
+            btn.setMinimumHeight(46)
             btn.setCheckable(True)
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda checked=False, k=key: self.navigate(k))
             side.addWidget(btn)
             self.nav_buttons[key] = btn
+
         side.addStretch()
+        db_caption = QLabel("SYSTEM STATUS")
+        db_caption.setObjectName("NavSection")
+        side.addWidget(db_caption)
         self.db_status = QLabel("SQLite · Checking…")
         self.db_status.setObjectName("DbStatus")
         self.db_status.setWordWrap(True)
         side.addWidget(self.db_status)
-        footer = QLabel("COLLEGE MANAGEMENT SYSTEM\nDesktop edition")
+        footer = QLabel("COLLEGE MANAGEMENT SYSTEM\nDESKTOP EDITION")
         footer.setObjectName("SidebarFooter")
         side.addWidget(footer)
         layout.addWidget(self.sidebar)
@@ -800,12 +832,12 @@ class CMSWindow(QMainWindow):
         topbar = QFrame()
         topbar.setObjectName("Topbar")
         top_layout = QHBoxLayout(topbar)
-        top_layout.setContentsMargins(36, 17, 38, 17)
-        crumb = QLabel("CAMPUS  /  WORKSPACE")
-        crumb.setObjectName("Breadcrumb")
-        top_layout.addWidget(crumb)
+        top_layout.setContentsMargins(32, 15, 34, 15)
+        self.breadcrumb = QLabel("CAMPUS  /  OVERVIEW")
+        self.breadcrumb.setObjectName("Breadcrumb")
+        top_layout.addWidget(self.breadcrumb)
         top_layout.addStretch()
-        self.clock_label = QLabel("COLLEGE MANAGEMENT")
+        self.clock_label = QLabel("OVERVIEW")
         self.clock_label.setObjectName("TopbarHint")
         top_layout.addWidget(self.clock_label)
         right_layout.addWidget(topbar)
@@ -845,6 +877,7 @@ class CMSWindow(QMainWindow):
         for item, btn in self.nav_buttons.items():
             btn.setChecked(item == key)
         self.clock_label.setText(dict((k, label.upper()) for k, label, _ in MODULES).get(key, "WORKSPACE"))
+        self.breadcrumb.setText("CAMPUS  /  " + dict((k, label.upper()) for k, label, _ in MODULES).get(key, "WORKSPACE"))
         self.statusBar().showMessage("Ready", 2500)
 
     def refresh_database_status(self):
