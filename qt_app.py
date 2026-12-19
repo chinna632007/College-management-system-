@@ -97,9 +97,13 @@ def heading(title: str, subtitle: str) -> QWidget:
 
 def make_button(label: str, primary: bool = False) -> QPushButton:
     b = QPushButton(label)
+    b.setObjectName("ActionButton")
+    b.setAccessibleName(label)
+    b.setToolTip(label)
     b.setCursor(Qt.PointingHandCursor)
     b.setProperty("primary", primary)
-    b.setMinimumHeight(40)
+    b.setMinimumHeight(42)
+    b.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
     return b
 
 
@@ -130,6 +134,19 @@ class DashboardPage(QWidget):
         root.setContentsMargins(34, 30, 34, 34)
         root.setSpacing(22)
         root.addWidget(heading("Good day", "Your college workspace at a glance. Choose a module to get started."))
+        hero = QFrame(self)
+        hero.setObjectName("WelcomePanel")
+        hero_layout = QVBoxLayout(hero)
+        hero_layout.setContentsMargins(24, 20, 24, 20)
+        hero_layout.setSpacing(6)
+        hero_title = QLabel("Everything in one campus workspace")
+        hero_title.setObjectName("WelcomeTitle")
+        hero_copy = QLabel("Manage schedules and prepare examination papers from a single, organised desktop.")
+        hero_copy.setObjectName("WelcomeCopy")
+        hero_copy.setWordWrap(True)
+        hero_layout.addWidget(hero_title)
+        hero_layout.addWidget(hero_copy)
+        root.addWidget(hero)
 
         stats = QGridLayout()
         stats.setSpacing(14)
@@ -592,6 +609,7 @@ class QuestionPaperPage(QWidget):
         pick.clicked.connect(self.choose_pdfs)
         self.programming = QCheckBox("Include programming questions")
         self.language = QLineEdit("Python")
+        self.language.setPlaceholderText("e.g. Python, Java or C")
         self.ollama = QCheckBox("Generate with local Ollama AI")
         self.ollama_url = QLineEdit("http://localhost:11434")
         self.ollama_model = QLineEdit("llama3.2")
@@ -606,8 +624,13 @@ class QuestionPaperPage(QWidget):
             form.addWidget(widget)
         form.addWidget(pick)
         form.addWidget(self.pdf_label)
+        form.addSpacing(4)
         form.addWidget(self.programming)
+        language_label = QLabel("Programming language")
+        language_label.setObjectName("FieldLabel")
+        form.addWidget(language_label)
         form.addWidget(self.language)
+        form.addSpacing(4)
         form.addWidget(self.ollama)
         for label, widget in (("Ollama URL", self.ollama_url), ("Model", self.ollama_model)):
             lab = QLabel(label)
@@ -721,10 +744,10 @@ class CMSWindow(QMainWindow):
 
         self.sidebar = QFrame()
         self.sidebar.setObjectName("Sidebar")
-        self.sidebar.setFixedWidth(244)
+        self.sidebar.setFixedWidth(258)
         side = QVBoxLayout(self.sidebar)
-        side.setContentsMargins(18, 24, 18, 20)
-        side.setSpacing(8)
+        side.setContentsMargins(20, 26, 20, 22)
+        side.setSpacing(9)
         brand = QHBoxLayout()
         mark = QLabel("C")
         mark.setObjectName("BrandMark")
@@ -746,8 +769,11 @@ class CMSWindow(QMainWindow):
         side.addWidget(section)
         self.nav_buttons = {}
         for key, label, glyph in MODULES:
-            btn = QPushButton(f"  {glyph}     {label}")
+            btn = QPushButton(f"{glyph}   {label}")
             btn.setObjectName("NavButton")
+            btn.setAccessibleName(label)
+            btn.setToolTip(label)
+            btn.setMinimumHeight(44)
             btn.setCheckable(True)
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda checked=False, k=key: self.navigate(k))
@@ -771,7 +797,7 @@ class CMSWindow(QMainWindow):
         topbar = QFrame()
         topbar.setObjectName("Topbar")
         top_layout = QHBoxLayout(topbar)
-        top_layout.setContentsMargins(30, 12, 34, 12)
+        top_layout.setContentsMargins(34, 16, 38, 16)
         crumb = QLabel("CAMPUS  /  WORKSPACE")
         crumb.setObjectName("Breadcrumb")
         top_layout.addWidget(crumb)
@@ -852,23 +878,27 @@ def apply_theme(app: QApplication):
         QScrollArea { border: 0; background: #F4F6FB; }
         QScrollArea::viewport { background: #F4F6FB; border: 0; }
         #Sidebar { background: #17243A; }
-        #BrandMark { background: #5B75F5; color: white; border-radius: 13px; font-size: 21pt; font-weight: 800; min-width: 44px; max-width: 44px; min-height: 44px; max-height: 44px; }
+        #BrandMark { background: #5B75F5; color: white; border-radius: 14px; font-size: 21pt; font-weight: 800; min-width: 46px; max-width: 46px; min-height: 46px; max-height: 46px; }
         #BrandName { color: #FFFFFF; font-size: 12pt; font-weight: 800; letter-spacing: 1px; }
         #BrandCaption { color: #9AAAC2; font-size: 7pt; font-weight: 700; letter-spacing: 1px; }
         #NavSection { color: #8294B1; font-size: 8pt; font-weight: 800; padding: 0 10px 8px; }
-        QPushButton#NavButton { color: #B5C1D4; background: transparent; border: 0; text-align: left; border-radius: 9px; padding: 12px 10px; font-weight: 600; }
-        QPushButton#NavButton:hover { color: white; background: #243651; }
-        QPushButton#NavButton:checked { color: white; background: #30496F; border-left: 3px solid #8FA2FF; }
+        QPushButton#NavButton { color: #B8C5D9; background: transparent; border: 1px solid transparent; text-align: left; border-radius: 11px; padding: 12px 13px; font-size: 10pt; font-weight: 650; }
+        QPushButton#NavButton:hover { color: #FFFFFF; background: #243651; border-color: #2B405F; }
+        QPushButton#NavButton:checked { color: #FFFFFF; background: #30496F; border: 1px solid #405B83; border-left: 3px solid #8FA2FF; padding-left: 11px; }
         #DbStatus { color: #C2CEE0; background: #20324D; border: 1px solid #344966; border-radius: 10px; padding: 12px; font-size: 8pt; }
         #DbStatus[connected="true"] { color: #9BE4C6; }
         #SidebarFooter { color: #8294B1; font-size: 8pt; line-height: 1.5; padding: 8px 5px 0; }
         #Topbar { background: #FFFFFF; border-bottom: 1px solid #E6EAF1; }
+        #WelcomePanel { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #253B67, stop:1 #536CF0); border: 0; border-radius: 16px; }
+        #WelcomeTitle { color: #FFFFFF; font-size: 16pt; font-weight: 800; }
+        #WelcomeCopy { color: #E0E7FF; font-size: 10pt; }
         #Breadcrumb { color: #8390A4; font-size: 8pt; font-weight: 800; letter-spacing: 1px; }
         #TopbarHint { color: #596981; font-size: 8pt; font-weight: 700; }
         #PageTitle { color: #19263A; font-size: 24pt; font-weight: 800; }
         #PageSubtitle, #Muted { color: #718096; }
         #SectionTitle { color: #202D43; font-size: 14pt; font-weight: 750; }
-        QFrame#Card { background: #FFFFFF; border: 1px solid #E7EBF2; border-radius: 14px; }
+        QFrame#Card { background: #FFFFFF; border: 1px solid #E4EAF3; border-radius: 16px; }
+        QFrame#Card:hover { border-color: #D4DDF0; }
         #CardTitle { color: #26364F; font-size: 11pt; font-weight: 750; }
         #Eyebrow { color: #8794A8; font-size: 8pt; font-weight: 800; letter-spacing: 1px; }
         #StatValue { color: #1C2B43; font-size: 25pt; font-weight: 800; }
@@ -883,9 +913,9 @@ def apply_theme(app: QApplication):
         QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus { border: 1px solid #647CF4; background: #FFFFFF; }
         QComboBox::drop-down { border: 0; width: 28px; }
         QComboBox QAbstractItemView { background: #FFFFFF; color: #202B3C; border: 1px solid #DCE3ED; selection-background-color: #EEF1FF; selection-color: #263B9A; }
-        QPushButton { color: #26364D; background-color: #FFFFFF; border: 1px solid #DCE3ED; border-radius: 9px; padding: 10px 16px; font-weight: 700; }
-        QPushButton:hover { color: #1F2E45; background-color: #F1F4FA; border-color: #C9D3E2; }
-        QPushButton:pressed { color: #1F2E45; background-color: #E8EDF6; }
+        QPushButton#ActionButton, QPushButton { color: #26364D; background-color: #FFFFFF; border: 1px solid #D7E0EC; border-radius: 10px; padding: 11px 17px; font-weight: 700; }
+        QPushButton#ActionButton:hover, QPushButton:hover { color: #1F2E45; background-color: #F1F4FA; border-color: #BFCDE0; }
+        QPushButton#ActionButton:pressed, QPushButton:pressed { color: #1F2E45; background-color: #E8EDF6; }
         QPushButton[primary="true"] { color: #FFFFFF; background-color: #536CF0; border: 1px solid #536CF0; }
         QPushButton[primary="true"]:hover { color: #FFFFFF; background-color: #4059DB; border-color: #4059DB; }
         QPushButton[primary="true"]:pressed { color: #FFFFFF; background-color: #354CC4; }
@@ -894,7 +924,9 @@ def apply_theme(app: QApplication):
         QTabBar::tab { color: #78869B; background: transparent; padding: 13px 20px; border-bottom: 2px solid transparent; font-weight: 700; }
         QTabBar::tab:hover { color: #4059DB; background: #EEF1FA; }
         QTabBar::tab:selected { color: #465FE0; border-bottom: 2px solid #536CF0; }
-        QTableWidget { background: #FFFFFF; alternate-background-color: #F7F9FC; color: #26364D; border: 1px solid #E5EAF1; border-radius: 10px; gridline-color: #EDF0F5; selection-background-color: #E8EDFF; selection-color: #202B3C; outline: 0; }
+        QTableWidget { background: #FFFFFF; alternate-background-color: #F7F9FC; color: #26364D; border: 1px solid #E1E7F0; border-radius: 12px; gridline-color: #EDF0F5; selection-background-color: #E8EDFF; selection-color: #202B3C; outline: 0; }
+        QTableWidget::item { min-height: 34px; }
+        QHeaderView { border: 0; }
         QTableWidget::item { padding: 8px; border: 0; }
         QTableWidget::item:selected { background: #E8EDFF; color: #202B3C; }
         QHeaderView::section { color: #61718A; background: #F4F6FA; border: 0; border-bottom: 1px solid #E5EAF1; padding: 12px; font-weight: 750; }
