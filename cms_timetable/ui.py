@@ -538,14 +538,16 @@ class TimetableWorkspace(tk.Frame):
         """Route wheel input to the visible workspace or timetable preview."""
         if event.widget.winfo_class() in {"Treeview", "Listbox", "Text"}:
             try:
-                if event.num == 4:
+                number = getattr(event, "num", None)
+                if number == 4:
                     units = -1
-                elif event.num == 5:
+                elif number == 5:
                     units = 1
                 else:
-                    units = -int((event.delta or 0) / 120)
-                    if not units and event.delta:
-                        units = -1 if event.delta > 0 else 1
+                    delta = getattr(event, "delta", 0) or 0
+                    units = -int(delta / 120)
+                    if not units and delta:
+                        units = -1 if delta > 0 else 1
                 if units:
                     event.widget.yview_scroll(units, "units")
                     return "break"
@@ -558,9 +560,10 @@ class TimetableWorkspace(tk.Frame):
             target = self.page_canvases.get(self.active_page)
         if target is None:
             return None
-        if event.num == 4:
+        number = getattr(event, "num", None)
+        if number == 4:
             units = -1
-        elif event.num == 5:
+        elif number == 5:
             units = 1
         else:
             delta = getattr(event, "delta", 0) or 0
