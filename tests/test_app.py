@@ -20,12 +20,19 @@ class TestCMSApp(unittest.TestCase):
     def tearDown(self) -> None:
         self.app.destroy()
 
-    def test_starts_on_dashboard_with_two_module_cards(self) -> None:
+    def test_starts_on_dashboard_with_six_module_cards(self) -> None:
         self.assertEqual(self.app.active_view, "dashboard")
         self.assertEqual(len(self.app.cards), len(MODULES))
         self.assertEqual(
             [card.module["key"] for card in self.app.cards],
-            ["timetable", "question_paper"],
+            [
+                "timetable",
+                "question_paper",
+                "co_entry",
+                "admission",
+                "semester_marks",
+                "attendance",
+            ],
         )
         self.assertIsInstance(self.app, tk.Tk)
 

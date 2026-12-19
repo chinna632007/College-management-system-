@@ -57,6 +57,62 @@ MODULES = (
         "pill_border": "#A7E3DC",
         "icon": "document",
     },
+    {
+        "key": "co_entry",
+        "title": "CO's Entry",
+        "category": "ACADEMICS",
+        "description": "Set up course outcomes and keep academic outcome details organized.",
+        "highlights": ("Course Outcomes", "Academic Setup"),
+        "cta": "Open Module",
+        "accent": "#7C3AED",
+        "accent_hover": "#6D28D9",
+        "tint": "#F0EAFE",
+        "pill_fg": "#5B21B6",
+        "pill_border": "#DDD0FC",
+        "icon": "people",
+    },
+    {
+        "key": "admission",
+        "title": "Admission",
+        "category": "STUDENT SERVICES",
+        "description": "Manage admission details and student intake records.",
+        "highlights": ("Student Intake", "Records"),
+        "cta": "Open Module",
+        "accent": "#0284C7",
+        "accent_hover": "#0369A1",
+        "tint": "#E0F2FE",
+        "pill_fg": "#075985",
+        "pill_border": "#BAE6FD",
+        "icon": "admission",
+    },
+    {
+        "key": "semester_marks",
+        "title": "Semester Marks Entry",
+        "category": "ASSESSMENTS",
+        "description": "Enter and organize student marks for semester assessments.",
+        "highlights": ("Semester Results", "Marks"),
+        "cta": "Open Module",
+        "accent": "#D97706",
+        "accent_hover": "#B45309",
+        "tint": "#FEF3C7",
+        "pill_fg": "#92400E",
+        "pill_border": "#FDE68A",
+        "icon": "marks",
+    },
+    {
+        "key": "attendance",
+        "title": "Attendance",
+        "category": "STUDENT SERVICES",
+        "description": "Track and review student attendance records.",
+        "highlights": ("Class Records", "Attendance"),
+        "cta": "Open Module",
+        "accent": "#059669",
+        "accent_hover": "#047857",
+        "tint": "#D1FAE5",
+        "pill_fg": "#065F46",
+        "pill_border": "#A7F3D0",
+        "icon": "attendance",
+    },
 )
 
 MODULE_BY_KEY = {module["key"]: module for module in MODULES}
@@ -131,6 +187,34 @@ def draw_module_icon(canvas: tk.Canvas, kind: str, accent: str, tint: str, outer
         canvas.create_line(cx - 3, cy - 2, cx - 3, cy + 10, fill=accent, width=1)
         canvas.create_line(cx + 3, cy - 2, cx + 3, cy + 10, fill=accent, width=1)
         canvas.create_line(cx - 10, cy + 4, cx + 10, cy + 4, fill=accent, width=1)
+    elif kind == "people":
+        canvas.create_oval(cx - 10, cy - 10, cx - 2, cy - 2, outline=accent, width=2)
+        canvas.create_oval(cx + 2, cy - 10, cx + 10, cy - 2, outline=accent, width=2)
+        canvas.create_arc(
+            cx - 13, cy - 3, cx + 1, cy + 11,
+            start=0, extent=180, style="arc", outline=accent, width=2,
+        )
+        canvas.create_arc(
+            cx - 1, cy - 3, cx + 13, cy + 11,
+            start=0, extent=180, style="arc", outline=accent, width=2,
+        )
+    elif kind == "admission":
+        canvas.create_rectangle(cx - 9, cy - 11, cx + 9, cy + 11, outline=accent, width=2)
+        canvas.create_line(cx - 5, cy - 5, cx + 5, cy - 5, fill=accent, width=2)
+        canvas.create_line(cx - 5, cy, cx + 5, cy, fill=accent, width=2)
+        canvas.create_line(cx - 5, cy + 5, cx + 1, cy + 5, fill=accent, width=2)
+        canvas.create_line(cx + 5, cy + 2, cx + 5, cy + 10, fill=accent, width=2)
+        canvas.create_line(cx + 1, cy + 6, cx + 9, cy + 6, fill=accent, width=2)
+    elif kind == "marks":
+        canvas.create_rectangle(cx - 10, cy - 11, cx + 10, cy + 11, outline=accent, width=2)
+        for offset in (-5, 1, 7):
+            canvas.create_line(cx - 6, cy + offset, cx - 4, cy + offset + 2, fill=accent, width=2)
+            canvas.create_line(cx - 4, cy + offset + 2, cx - 1, cy + offset - 2, fill=accent, width=2)
+            canvas.create_line(cx + 1, cy + offset, cx + 6, cy + offset, fill=accent, width=1)
+    elif kind == "attendance":
+        canvas.create_oval(cx - 11, cy - 11, cx + 11, cy + 11, outline=accent, width=2)
+        canvas.create_line(cx - 6, cy, cx - 1, cy + 5, fill=accent, width=2)
+        canvas.create_line(cx - 1, cy + 5, cx + 7, cy - 5, fill=accent, width=2)
     else:
         canvas.create_rectangle(cx - 8, cy - 11, cx + 8, cy + 11, outline=accent, width=2)
         canvas.create_line(cx - 4, cy - 5, cx + 4, cy - 5, fill=accent, width=2)

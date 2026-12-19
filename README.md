@@ -4,14 +4,18 @@ Desktop app built with Python (`tkinter`), SQLite (built into Python, no server 
 
 ## What's included
 
-The dashboard currently has two modules:
+The dashboard provides six module cards:
 
 | Module | What it does |
 | --- | --- |
 | **Time Table Generator** | Builds conflict-free weekly class timetables from subjects, teachers and period timings. Saved in a local SQLite file. |
 | **Exam Paper Generator** | Generates a 40-mark mid-term question paper (Easy, Medium or Hard) from topics or lesson PDFs, with optional local Ollama AI. |
+| **CO's Entry** | Dashboard entry point for course outcomes (planned; not implemented yet). |
+| **Admission** | Dashboard entry point for student admissions (planned; not implemented yet). |
+| **Semester Marks Entry** | Dashboard entry point for semester marks (planned; not implemented yet). |
+| **Attendance** | Dashboard entry point for attendance (planned; not implemented yet). |
 
-Other college features, such as student records or attendance, are not part of this project yet.
+The first two modules are functional. The remaining cards open an informational placeholder until those workflows are implemented.
 
 ## Setup & Run locally
 
