@@ -214,14 +214,9 @@ def build_timetable_service() -> TimetableService:
 def card(parent: QWidget, title: str | None = None) -> tuple[QFrame, QVBoxLayout]:
     panel = QFrame(parent)
     panel.setObjectName("Card")
-    shadow = QGraphicsDropShadowEffect(panel)
-    shadow.setBlurRadius(24)
-    shadow.setOffset(0, 5)
-    shadow.setColor(QColor(20, 35, 60, 32))
-    panel.setGraphicsEffect(shadow)
     layout = QVBoxLayout(panel)
-    layout.setContentsMargins(22, 20, 22, 20)
-    layout.setSpacing(12)
+    layout.setContentsMargins(20, 18, 20, 18)
+    layout.setSpacing(10)
     if title:
         heading = QLabel(title)
         heading.setObjectName("CardTitle")
@@ -232,8 +227,8 @@ def card(parent: QWidget, title: str | None = None) -> tuple[QFrame, QVBoxLayout
 def heading(title: str, subtitle: str) -> QWidget:
     w = QWidget()
     box = QVBoxLayout(w)
-    box.setContentsMargins(0, 0, 0, 8)
-    box.setSpacing(5)
+    box.setContentsMargins(0, 0, 0, 4)
+    box.setSpacing(4)
     h = QLabel(title)
     h.setObjectName("PageTitle")
     s = QLabel(subtitle)
@@ -256,10 +251,10 @@ def make_button(
     b.setCursor(Qt.PointingHandCursor)
     b.setProperty("primary", primary)
     if icon_name:
-        icon_color = "#FFFFFF" if primary else "#147D73"
+        icon_color = "#FFFFFF" if primary else "#3152D8"
         b.setIcon(make_icon(icon_name, icon_color))
-        b.setIconSize(QSize(18, 18))
-    b.setMinimumHeight(42)
+        b.setIconSize(QSize(17, 17))
+    b.setMinimumHeight(38)
     b.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
     return b
 
@@ -282,7 +277,7 @@ class SymbolSpinBox(QSpinBox):
             QStyle.SubControl.SC_SpinBoxDown,
             self,
         )
-        color = "#176B72" if self.isEnabled() else "#9AA7B7"
+        color = "#3B4D66" if self.isEnabled() else "#9AA7B7"
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(QPen(QColor(color), 1.8, Qt.SolidLine, Qt.RoundCap))
@@ -306,7 +301,7 @@ class SymbolComboBox(QComboBox):
             self,
         )
         center = arrow_rect.center()
-        color = "#176B72" if self.isEnabled() else "#9AA7B7"
+        color = "#3B4D66" if self.isEnabled() else "#9AA7B7"
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(QPen(QColor(color), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
@@ -328,116 +323,142 @@ def _question_paper_html(paper: str, print_layout: bool = False) -> str:
     if not paper.strip():
         return """
             <html><body class="empty-state">
-                <div class="empty">Your generated question paper will appear here.</div>
+                <div class="empty">
+                    <div class="empty-title">No paper generated yet</div>
+                    <div class="empty-sub">Choose a course, subject and chapters on the left, then click Generate question paper.</div>
+                </div>
             </body></html>
         """
 
     content = []
+    meta_rows: list[tuple[str, str]] = []
+
+    def flush_meta():
+        if not meta_rows:
+            return
+        rows_html = "".join(
+            f'<tr><td class="meta-key">{html.escape(k)}</td>'
+            f'<td class="meta-val">{html.escape(v)}</td></tr>'
+            for k, v in meta_rows
+        )
+        content.append(f'<table class="meta-table" width="100%" cellspacing="0" cellpadding="6">{rows_html}</table>')
+        meta_rows.clear()
+
     for line in paper.splitlines():
         text = line.strip()
         if not text:
             continue
         escaped = html.escape(text)
         if set(text) == {"="}:
+            flush_meta()
             content.append('<hr class="rule">')
         elif text == "MID-TERM EXAMINATION":
-            content.append(f'<h1 class="paper-title">{escaped}</h1>')
+            flush_meta()
+            content.append(f'<div class="paper-title">{escaped}</div>')
         elif text == "END OF QUESTION PAPER":
+            flush_meta()
             content.append(f'<div class="paper-end">{escaped}</div>')
         elif text.startswith("SECTION ") and " MARKS)" in text:
-            content.append(f'<h2 class="section-title">{escaped}</h2>')
+            flush_meta()
+            content.append(
+                f'<table class="section-bar" width="100%" cellspacing="0" cellpadding="0">'
+                f'<tr><td class="section-title">{escaped}</td></tr></table>'
+            )
         elif text == "INSTRUCTIONS":
-            content.append(f'<h2 class="instructions-title">{escaped}</h2>')
+            flush_meta()
+            content.append(f'<div class="instructions-title">{escaped}</div>')
         elif text.startswith("Subject: "):
-            content.append(
-                f'<div class="meta"><span>Subject</span>'
-                f'{html.escape(text.partition(": ")[2])}</div>'
-            )
+            meta_rows.append(("Subject", text.partition(": ")[2]))
         elif text.startswith("Course / Class: "):
-            content.append(
-                f'<div class="meta"><span>Course / Class</span>'
-                f'{html.escape(text.partition(": ")[2])}</div>'
-            )
+            meta_rows.append(("Course / Class", text.partition(": ")[2]))
         elif text.startswith("Duration: "):
             duration, _, marks = text.partition("Maximum Marks: ")
-            content.append(
-                '<div class="meta-row">'
-                f'<div class="meta"><span>Duration</span>'
-                f'{html.escape(duration.partition(": ")[2].strip())}</div>'
-                f'<div class="meta"><span>Maximum marks</span>'
-                f'{html.escape(marks.strip() or "40")}</div></div>'
-            )
+            meta_rows.append(("Duration", duration.partition(": ")[2].strip()))
+            meta_rows.append(("Maximum Marks", marks.strip() or "40"))
         elif text.startswith("Difficulty Level: "):
-            content.append(
-                f'<div class="meta"><span>Difficulty</span>'
-                f'{html.escape(text.partition(": ")[2])}</div>'
-            )
+            meta_rows.append(("Difficulty", text.partition(": ")[2]))
         elif text.startswith("Topics: "):
+            flush_meta()
             content.append(
-                f'<div class="topics"><span>Topics</span>'
-                f'{html.escape(text.partition(": ")[2])}</div>'
+                f'<div class="topics"><span class="topics-label">TOPICS</span>'
+                f'&nbsp;&nbsp;{html.escape(text.partition(": ")[2])}</div>'
             )
         elif text.startswith("Student Name:"):
+            flush_meta()
             content.append(f'<div class="student-fields">{escaped}</div>')
         elif re.match(r"^\d+\([a-z]\)\s|^\d+\.\s", text):
+            flush_meta()
             content.append(f'<div class="question">{escaped}</div>')
         elif text == "OR":
+            flush_meta()
             content.append('<div class="or-label">OR</div>')
         elif re.match(r"^[A-D]\)\s", text):
+            flush_meta()
             content.append(f'<div class="option">{escaped}</div>')
         elif text.startswith(tuple(f"{n}. " for n in range(1, 10))):
+            flush_meta()
             content.append(f'<div class="instruction">{escaped}</div>')
         else:
+            flush_meta()
             content.append(f'<p class="paper-copy">{escaped}</p>')
+    flush_meta()
 
     styles = """
-        body { background:#EEF3F8; color:#1D2B42;
-            font:14px "Segoe UI",Arial,sans-serif; }
-        .paper { background:#FFFFFF; border:1px solid #DCE4EE;
+        body { background:#EEF3F8; color:#182436;
+            font:13px "Segoe UI",Arial,sans-serif; margin:6px; }
+        .paper { background:#FFFFFF; border:1px solid #D8E1EC;
             padding:20px 24px; }
-        .paper-title { color:#142239; font-size:23px; text-align:center;
-            margin:12px 0 18px; padding-bottom:14px;
-            border-bottom:2px solid #0F9B8E; letter-spacing:1px; }
-        .meta-row { display:flex; gap:12px; }
-        .meta { background:#F4F7FA; border:1px solid #E1E8F0;
-            border-radius:7px; padding:9px 12px; margin:4px 0; }
-        .meta span,.topics span { color:#66768B; font-size:11px;
-            font-weight:bold; text-transform:uppercase; margin-right:9px; }
-        .topics { background:#EAF4F3; border-radius:7px; padding:10px 12px;
-            margin:10px 0; line-height:1.5; }
+        .paper-title { color:#142239; font-size:19px; font-weight:bold; text-align:center;
+            margin:4px 0 14px; padding-bottom:10px;
+            border-bottom:2px solid #3152D8; letter-spacing:1px; }
+        .meta-table { width:100%; border-collapse:collapse; margin:6px 0 10px;
+            border:1px solid #E1E8F0; background:#F8FAFC; }
+        .meta-table td { padding:6px 10px; border-bottom:1px solid #E8EEF5;
+            vertical-align:top; }
+        .meta-key { width:130px; color:#5B6B82; font-size:11px; font-weight:bold;
+            text-transform:uppercase; }
+        .meta-val { color:#182436; font-weight:600; }
+        .topics { background:#EEF2FF; border:1px solid #D7E0FB; padding:8px 11px;
+            margin:8px 0 12px; line-height:1.5; color:#1E293B; }
+        .topics-label { color:#3152D8; font-size:11px; font-weight:bold; }
         .student-fields { background:#FAFBFD; border:1px dashed #C9D5E2;
-            border-radius:7px; padding:12px; margin:12px 0 18px; }
-        .instructions-title { color:#3152D8; font-size:14px; margin:18px 0 6px; }
-        .instruction,.paper-copy { margin:5px 0; line-height:1.5; }
-        .section-title { color:#fff; background:#3152D8; border-radius:7px;
-            padding:10px 13px; font-size:15px; margin:20px 0 12px; }
+            padding:10px 12px; margin:10px 0 14px; color:#334155; }
+        .instructions-title { color:#3152D8; font-size:13px; font-weight:bold;
+            margin:14px 0 6px; }
+        .instruction,.paper-copy { margin:4px 0; line-height:1.5; color:#334155; }
+        .section-bar { margin:14px 0 8px; border-collapse:collapse; }
+        .section-title { color:#FFFFFF; background:#3152d8;
+            padding:8px 12px; font-size:13px; font-weight:bold; }
         .question { background:#F8FAFC; border:1px solid #E1E8F0;
-            border-left:3px solid #0F9B8E; border-radius:6px; padding:10px 12px;
-            margin:7px 0; line-height:1.5; }
-        .option { color:#52637A; margin:3px 0 3px 24px; }
-        .or-label { color:#66768B; font-size:11px; font-weight:bold;
+            border-left:3px solid #3152D8; padding:8px 11px;
+            margin:6px 0; line-height:1.5; }
+        .option { color:#475569; margin:3px 0 3px 22px; line-height:1.45; }
+        .or-label { color:#5B6B82; font-size:11px; font-weight:bold;
             text-align:center; margin:4px; }
-        .rule { border:0; border-top:1px solid #D8E1EC; margin:12px 0; }
-        .paper-end { color:#66768B; font-size:11px; text-align:center;
-            letter-spacing:1px; margin:14px 0; }
-        .empty-state { color:#66768B; }
-        .empty { margin:50px 20px; text-align:center; font-size:15px; }
+        .rule { border:0; border-top:1px solid #D8E1EC; margin:10px 0; }
+        .paper-end { color:#5B6B82; font-size:11px; text-align:center;
+            letter-spacing:1px; margin:14px 0 4px; }
+        .empty-state { color:#5B6B82; background:#FFFFFF; }
+        .empty { margin:70px 28px; text-align:center; }
+        .empty-title { color:#182436; font-size:15px; font-weight:bold; margin-bottom:6px; }
+        .empty-sub { color:#5B6B82; font-size:12px; line-height:1.5; }
     """
     if print_layout:
         styles += """
         body { background:#FFFFFF; font:10pt Arial,sans-serif; margin:0; }
         .paper { border:0; padding:0; }
-        .paper-title { font-size:18pt; color:#142239;
+        .paper-title { font-size:17pt; color:#142239;
             border-bottom:1.5pt solid #142239; }
-        .meta { background:#FFFFFF; border:0;
-            border-bottom:0.5pt solid #B8C2CF; border-radius:0; padding:5pt 2pt; }
-        .topics { background:#FFFFFF; border:0.5pt solid #B8C2CF; border-radius:0; }
-        .student-fields { background:#FFFFFF; border:0.5pt solid #B8C2CF;
-            border-radius:0; }
+        .meta-table { background:#FFFFFF; border:0.5pt solid #B8C2CF; }
+        .meta-table td { border-bottom:0.5pt solid #D5DDE6; padding:4pt 8pt; }
+        .meta-key { color:#334155; }
+        .topics { background:#FFFFFF; border:0.5pt solid #B8C2CF; }
+        .topics-label { color:#142239; }
+        .student-fields { background:#FFFFFF; border:0.5pt solid #B8C2CF; }
         .section-title { color:#142239; background:#EAF0F6;
-            border-bottom:1pt solid #142239; border-radius:0; }
+            border-bottom:1pt solid #142239; }
         .question { background:#FFFFFF; border:0; border-left:1.5pt solid #142239;
-            border-radius:0; padding:5pt 8pt; margin:4pt 0; }
+            padding:5pt 8pt; margin:4pt 0; }
         .paper-end { color:#142239; }
         """
     return (
@@ -452,7 +473,7 @@ def _question_paper_html(paper: str, print_layout: bool = False) -> str:
 def make_spinbox() -> QSpinBox:
     spinbox = SymbolSpinBox()
     spinbox.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.PlusMinus)
-    spinbox.setMinimumHeight(42)
+    spinbox.setMinimumHeight(38)
     return spinbox
 
 
@@ -477,129 +498,131 @@ class FunctionWorker(QRunnable):
 class DashboardPage(QWidget):
     navigate = Signal(str)
 
-    def __init__(self, parent=None):
+    def __init__(self, service: TimetableService | None = None, parent=None):
         super().__init__(parent)
+        self.service = service
+        self._subject_catalog_count = len(list_master_subjects())
         root = QVBoxLayout(self)
-        root.setContentsMargins(34, 30, 34, 36)
-        root.setSpacing(22)
+        root.setContentsMargins(32, 26, 32, 28)
+        root.setSpacing(20)
 
-        intro = QVBoxLayout()
-        eyebrow = QLabel("CAMPUS CONTROL CENTER")
-        eyebrow.setObjectName("Eyebrow")
-        title = QLabel("Good to see you.")
-        title.setObjectName("PageTitle")
-        subtitle = QLabel("Your academic operations, organised in one place.")
-        subtitle.setObjectName("PageSubtitle")
-        intro.addWidget(eyebrow)
-        intro.addWidget(title)
-        intro.addWidget(subtitle)
-        root.addLayout(intro)
+        root.addWidget(
+            heading(
+                "Academic workspace",
+                "Manage class schedules and generate C-23 mid-term question papers from one desktop workspace.",
+            )
+        )
 
-        hero = QFrame(self)
-        hero.setObjectName("WelcomePanel")
-        hero_box = QHBoxLayout(hero)
-        hero_box.setContentsMargins(28, 25, 28, 25)
-        copy = QVBoxLayout()
-        overline = QLabel("THE CAMPUS WORKSPACE")
-        overline.setObjectName("HeroEyebrow")
-        hero_title = QLabel("Less admin. More teaching.")
-        hero_title.setObjectName("WelcomeTitle")
-        hero_title.setWordWrap(True)
-        hero_desc = QLabel("Plan schedules, prepare examination papers and manage daily academic workflows from one focused workspace.")
-        hero_desc.setObjectName("WelcomeCopy")
-        hero_desc.setWordWrap(True)
-        copy.addWidget(overline)
-        copy.addWidget(hero_title)
-        copy.addWidget(hero_desc)
-        hero_box.addLayout(copy, 1)
-        hero_mark = QLabel("CMS")
-        hero_mark.setObjectName("HeroMark")
-        hero_mark.setAlignment(Qt.AlignCenter)
-        hero_box.addWidget(hero_mark)
-        root.addWidget(hero)
+        primary_row = QHBoxLayout()
+        primary_row.setSpacing(16)
 
-        stats = QGridLayout()
-        stats.setHorizontalSpacing(14)
-        stats.setVerticalSpacing(14)
-        for i, (label, value, hint) in enumerate((
-            ("AVAILABLE MODULES", "02", "Ready to use"),
-            ("SCHEDULING", "LIVE", "Timetable studio"),
-            ("EXAM PAPERS", "LIVE", "Question paper builder"),
-        )):
-            panel, box = card(self)
-            box.setSpacing(8)
-            top = QLabel(label)
-            top.setObjectName("Eyebrow")
-            val = QLabel(value)
-            val.setObjectName("StatValue")
-            sub = QLabel(hint)
-            sub.setObjectName("Muted")
-            box.addWidget(top)
-            box.addWidget(val)
-            box.addWidget(sub)
-            stats.addWidget(panel, 0, i)
-        root.addLayout(stats)
+        tt_card, tt_box = card(self)
+        tt_top = QHBoxLayout()
+        tt_title = QLabel("Timetable studio")
+        tt_title.setObjectName("ModuleTitle")
+        tt_badge = QLabel("READY")
+        tt_badge.setObjectName("StatusPill")
+        tt_top.addWidget(tt_title)
+        tt_top.addStretch()
+        tt_top.addWidget(tt_badge)
+        tt_box.addLayout(tt_top)
+        tt_desc = QLabel(
+            "Maintain subjects, faculty load, and class timings. Run conflict-aware scheduling and export clean HTML timetables."
+        )
+        tt_desc.setObjectName("Muted")
+        tt_desc.setWordWrap(True)
+        tt_box.addWidget(tt_desc)
+        self.tt_metrics = QLabel("")
+        self.tt_metrics.setObjectName("MetricLine")
+        tt_box.addWidget(self.tt_metrics)
+        tt_box.addStretch()
+        tt_btn = make_button("Open Timetable", True, "arrow-right")
+        tt_btn.clicked.connect(lambda: self.navigate.emit("timetable"))
+        tt_actions = QHBoxLayout()
+        tt_actions.addWidget(tt_btn)
+        tt_actions.addStretch()
+        tt_box.addLayout(tt_actions)
+        primary_row.addWidget(tt_card, 1)
 
-        section_row = QHBoxLayout()
-        section_title = QLabel("Your workspaces")
-        section_title.setObjectName("SectionTitle")
-        section_hint = QLabel("CHOOSE A MODULE")
-        section_hint.setObjectName("SectionHint")
-        section_row.addWidget(section_title)
-        section_row.addStretch()
-        section_row.addWidget(section_hint)
-        root.addLayout(section_row)
+        qp_card, qp_box = card(self)
+        qp_top = QHBoxLayout()
+        qp_title = QLabel("Exam paper generator")
+        qp_title.setObjectName("ModuleTitle")
+        qp_badge = QLabel("READY")
+        qp_badge.setObjectName("StatusPill")
+        qp_top.addWidget(qp_title)
+        qp_top.addStretch()
+        qp_top.addWidget(qp_badge)
+        qp_box.addLayout(qp_top)
+        qp_desc = QLabel(
+            "Build 40-mark mid-term papers mapped to syllabus chapters and course outcomes, or generate from lesson PDFs."
+        )
+        qp_desc.setObjectName("Muted")
+        qp_desc.setWordWrap(True)
+        qp_box.addWidget(qp_desc)
+        qp_metrics = QLabel(
+            f"{self._subject_catalog_count} DCME subjects indexed  ·  Text & A4 PDF export"
+        )
+        qp_metrics.setObjectName("MetricLine")
+        qp_box.addWidget(qp_metrics)
+        qp_box.addStretch()
+        qp_btn = make_button("Open Exam Papers", True, "arrow-right")
+        qp_btn.clicked.connect(lambda: self.navigate.emit("question_paper"))
+        qp_actions = QHBoxLayout()
+        qp_actions.addWidget(qp_btn)
+        qp_actions.addStretch()
+        qp_box.addLayout(qp_actions)
+        primary_row.addWidget(qp_card, 1)
 
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(14)
-        grid.setVerticalSpacing(14)
-        modules = [
-            ("01", "Timetable studio", "Build conflict-aware weekly schedules, manage subjects and faculty, and export the final timetable.", "timetable", "SCHEDULING"),
-            ("02", "Exam paper builder", "Create 40-mark papers from topics or lesson PDFs.", "question_paper", "ASSESSMENTS"),
-            ("03", "CO Marks Entry", "Manage course outcome records and academic mapping.", "co_entry", "ACADEMICS"),
-            ("04", "Admissions", "Keep student intake and admission records organised.", "admission", "STUDENT SERVICES"),
-            ("05", "Semester marks", "Enter and review semester assessment marks.", "semester_marks", "ASSESSMENTS"),
-            ("06", "Attendance", "Track class attendance and review student records.", "attendance", "STUDENT SERVICES"),
+        root.addLayout(primary_row)
+
+        planned_card, planned_box = card(self, "Planned modules")
+        planned_grid = QGridLayout()
+        planned_grid.setHorizontalSpacing(16)
+        planned_grid.setVerticalSpacing(12)
+        planned_modules = [
+            ("CO Marks Entry", "Record student scores against syllabus course outcomes.", "co_entry"),
+            ("Admissions", "Track student intake, cohorts, and enrollment records.", "admission"),
+            ("Semester marks", "Enter and verify end-semester assessment grades.", "semester_marks"),
+            ("Attendance", "Log daily period attendance and review student totals.", "attendance"),
         ]
-        for i, (number, name, desc, key, category) in enumerate(modules):
-            panel, box = card(self)
-            panel.setMinimumHeight(190)
-            box.setSpacing(10)
-            top = QHBoxLayout()
-            num = QLabel(number)
-            num.setObjectName("CardNumber")
-            tag = QLabel(category)
-            tag.setObjectName("Tag")
-            top.addWidget(num)
-            top.addStretch()
-            top.addWidget(tag)
-            box.addLayout(top)
+        for i, (name, desc, _key) in enumerate(planned_modules):
+            item = QFrame()
+            item.setObjectName("PlannedItem")
+            item_box = QHBoxLayout(item)
+            item_box.setContentsMargins(14, 12, 14, 12)
+            item_box.setSpacing(12)
+            text_col = QVBoxLayout()
+            text_col.setSpacing(2)
             name_lbl = QLabel(name)
-            name_lbl.setObjectName("ModuleTitle")
+            name_lbl.setObjectName("PlannedTitle")
             desc_lbl = QLabel(desc)
             desc_lbl.setObjectName("Muted")
             desc_lbl.setWordWrap(True)
-            box.addWidget(name_lbl)
-            box.addWidget(desc_lbl, 1)
-            bottom = QHBoxLayout()
-            available = key in ("timetable", "question_paper")
-            state = QLabel("AVAILABLE" if available else "IN DEVELOPMENT")
-            state.setObjectName("Status" if available else "PlannedStatus")
-            bottom.addWidget(state)
-            bottom.addStretch()
-            box.addLayout(bottom)
-            open_btn = make_button(
-                "Open workspace" if available else "Not available",
-                available,
-                "arrow-right" if available else None,
-            )
-            open_btn.setEnabled(available)
-            if available:
-                open_btn.clicked.connect(lambda checked=False, k=key: self.navigate.emit(k))
-            box.addWidget(open_btn)
-            grid.addWidget(panel, i // 3, i % 3)
-        root.addLayout(grid)
+            text_col.addWidget(name_lbl)
+            text_col.addWidget(desc_lbl)
+            item_box.addLayout(text_col, 1)
+            pill = QLabel("PLANNED")
+            pill.setObjectName("PlannedPill")
+            item_box.addWidget(pill, 0, Qt.AlignTop)
+            planned_grid.addWidget(item, i // 2, i % 2)
+        planned_box.addLayout(planned_grid)
+        root.addWidget(planned_card)
         root.addStretch()
+        self.refresh_summary()
+
+    def refresh_summary(self):
+        if not self.service:
+            self.tt_metrics.setText("SQLite-backed scheduling  ·  HTML export")
+            return
+        try:
+            ds = self.service.load_workspace()
+            sessions = self.service.load_current_timetable()
+            self.tt_metrics.setText(
+                f"{len(ds.subjects)} subjects  ·  {len(ds.faculty)} faculty  ·  {len(sessions)} scheduled sessions"
+            )
+        except Exception:
+            self.tt_metrics.setText("SQLite-backed scheduling  ·  HTML export")
 
 
 class TimetablePage(QWidget):
@@ -612,8 +635,8 @@ class TimetablePage(QWidget):
         self.pool = QThreadPool.globalInstance()
         self._active_worker = None
         root = QVBoxLayout(self)
-        root.setContentsMargins(34, 28, 34, 32)
-        root.setSpacing(18)
+        root.setContentsMargins(32, 24, 32, 24)
+        root.setSpacing(14)
         root.addWidget(heading("Timetable studio", "Set up your class, subjects and faculty, then generate a weekly schedule."))
         self.banner = QLabel("Changes are saved automatically to the local SQLite database.")
         self.banner.setObjectName("InfoBanner")
@@ -625,12 +648,12 @@ class TimetablePage(QWidget):
         self.staff_tab = QWidget()
         self.setup_tab = QWidget()
         self.schedule_tab = QWidget()
-        self.tabs.addTab(self.subject_tab, make_icon("book", "#73839A"), "Subjects")
-        self.tabs.addTab(self.staff_tab, make_icon("user-plus", "#73839A"), "Faculty")
-        self.tabs.addTab(self.setup_tab, make_icon("clock", "#73839A"), "Class & timings")
+        self.tabs.addTab(self.subject_tab, make_icon("book", "#66768B"), "Subjects")
+        self.tabs.addTab(self.staff_tab, make_icon("user-plus", "#66768B"), "Faculty")
+        self.tabs.addTab(self.setup_tab, make_icon("clock", "#66768B"), "Class && timings")
         self.tabs.addTab(
             self.schedule_tab,
-            make_icon("calendar-check", "#73839A"),
+            make_icon("calendar-check", "#66768B"),
             "Schedule",
         )
         self.tabs.currentChanged.connect(self._update_tab_icons)
@@ -644,7 +667,7 @@ class TimetablePage(QWidget):
     def _update_tab_icons(self, active_index: int) -> None:
         icons = ("book", "user-plus", "clock", "calendar-check")
         for index, name in enumerate(icons):
-            color = "#0F766E" if index == active_index else "#73839A"
+            color = "#3152D8" if index == active_index else "#66768B"
             self.tabs.setTabIcon(index, make_icon(name, color))
 
     def _table(self, headers):
@@ -652,19 +675,25 @@ class TimetablePage(QWidget):
         t.setHorizontalHeaderLabels(headers)
         t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         t.verticalHeader().hide()
+        t.verticalHeader().setDefaultSectionSize(38)
+        t.setShowGrid(False)
         t.setAlternatingRowColors(True)
         t.setSelectionBehavior(QAbstractItemView.SelectRows)
         t.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        t.setMinimumHeight(250)
+        t.setMinimumHeight(240)
         return t
 
     def _build_subjects(self):
         root = QVBoxLayout(self.subject_tab)
-        root.setContentsMargins(8, 16, 8, 8)
+        root.setContentsMargins(0, 14, 0, 0)
+        root.setSpacing(14)
         form_card, form = card(self, "Add or update a subject")
         row = QGridLayout()
+        row.setHorizontalSpacing(12)
         self.subject_code = QLineEdit()
+        self.subject_code.setPlaceholderText("e.g. CM-404")
         self.subject_name = QLineEdit()
+        self.subject_name.setPlaceholderText("e.g. OOP through Java")
         self.subject_periods = make_spinbox()
         self.subject_periods.setRange(1, 40)
         self.subject_length = make_spinbox()
@@ -677,13 +706,17 @@ class TimetablePage(QWidget):
             ("Room type", self.subject_room),
         )):
             cell = QVBoxLayout()
+            cell.setSpacing(5)
             lbl = QLabel(label)
             lbl.setObjectName("FieldLabel")
             cell.addWidget(lbl)
             cell.addWidget(widget)
             row.addLayout(cell, 0, i)
+        row.setColumnStretch(0, 1)
+        row.setColumnStretch(1, 2)
         form.addLayout(row)
         actions = QHBoxLayout()
+        actions.setSpacing(10)
         add = make_button("Add subject", True, "plus")
         add.clicked.connect(self.add_subject)
         delete = make_button("Delete selected", icon_name="trash")
@@ -694,16 +727,27 @@ class TimetablePage(QWidget):
         form.addLayout(actions)
         root.addWidget(form_card)
         self.subject_table = self._table(["Code", "Subject", "Weekly periods", "Block", "Room"])
+        header = self.subject_table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         root.addWidget(self.subject_table, 1)
 
     def _build_staff(self):
         root = QVBoxLayout(self.staff_tab)
-        root.setContentsMargins(8, 16, 8, 8)
+        root.setContentsMargins(0, 14, 0, 0)
+        root.setSpacing(14)
         p, form = card(self, "Add or update faculty")
         row = QGridLayout()
+        row.setHorizontalSpacing(12)
         self.staff_id = QLineEdit()
+        self.staff_id.setPlaceholderText("e.g. FAC-01")
         self.staff_name = QLineEdit()
+        self.staff_name.setPlaceholderText("e.g. Dr. A. Sharma")
         self.staff_email = QLineEdit()
+        self.staff_email.setPlaceholderText("e.g. sharma@college.edu")
         self.staff_max = make_spinbox()
         self.staff_max.setRange(1, 12)
         self.staff_max.setValue(6)
@@ -712,13 +756,17 @@ class TimetablePage(QWidget):
             ("Email", self.staff_email), ("Max periods / day", self.staff_max),
         )):
             cell = QVBoxLayout()
+            cell.setSpacing(5)
             lbl = QLabel(label)
             lbl.setObjectName("FieldLabel")
             cell.addWidget(lbl)
             cell.addWidget(widget)
             row.addLayout(cell, 0, i)
+        row.setColumnStretch(1, 2)
+        row.setColumnStretch(2, 2)
         form.addLayout(row)
         actions = QHBoxLayout()
+        actions.setSpacing(10)
         save = make_button("Add faculty", True, "plus")
         save.clicked.connect(self.add_staff)
         remove = make_button("Delete selected", icon_name="trash")
@@ -729,17 +777,27 @@ class TimetablePage(QWidget):
         form.addLayout(actions)
         root.addWidget(p)
         self.staff_table = self._table(["Staff ID", "Name", "Email", "Max periods/day", "Subjects"])
+        header = self.staff_table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.Stretch)
         root.addWidget(self.staff_table, 1)
 
     def _build_setup(self):
         root = QVBoxLayout(self.setup_tab)
-        root.setContentsMargins(8, 16, 8, 8)
+        root.setContentsMargins(0, 14, 0, 0)
+        root.setSpacing(14)
         p, form = card(self, "Class details")
         grid = QGridLayout()
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(12)
         self.program = QLineEdit("DIPLOMA • CME")
         self.semester = QLineEdit("5th Semester")
         self.class_name = QLineEdit("CME - 5th Sem")
         self.academic_year = QLineEdit("")
+        self.academic_year.setPlaceholderText("e.g. 2026–27")
         self.days = QLineEdit("Monday, Tuesday, Wednesday, Thursday, Friday")
         self.periods = make_spinbox()
         self.periods.setRange(1, 12)
@@ -755,6 +813,7 @@ class TimetablePage(QWidget):
         ]
         for i, (label, widget) in enumerate(fields):
             cell = QVBoxLayout()
+            cell.setSpacing(5)
             lbl = QLabel(label)
             lbl.setObjectName("FieldLabel")
             cell.addWidget(lbl)
@@ -762,6 +821,7 @@ class TimetablePage(QWidget):
             grid.addLayout(cell, i // 2, i % 2)
         form.addLayout(grid)
         actions = QHBoxLayout()
+        actions.setSpacing(10)
         save = make_button("Apply class setup", True, "check")
         save.clicked.connect(self.apply_setup)
         sample = make_button("Restore sample data", icon_name="refresh")
@@ -778,26 +838,34 @@ class TimetablePage(QWidget):
 
     def _build_schedule(self):
         root = QVBoxLayout(self.schedule_tab)
-        root.setContentsMargins(8, 16, 8, 8)
+        root.setContentsMargins(0, 14, 0, 0)
+        root.setSpacing(14)
         p, box = card(self, "Generate timetable")
+        row = QHBoxLayout()
+        row.setSpacing(12)
         intro = QLabel("The scheduler checks subject requirements, faculty availability and timetable constraints.")
         intro.setObjectName("Muted")
         intro.setWordWrap(True)
-        box.addWidget(intro)
-        actions = QHBoxLayout()
+        row.addWidget(intro, 1)
         self.generate_btn = make_button("Generate schedule", True, "sparkle")
         self.generate_btn.clicked.connect(self.generate)
         self.export_btn = make_button("Export HTML", icon_name="export")
         self.export_btn.clicked.connect(self.export_html)
-        actions.addWidget(self.generate_btn)
-        actions.addWidget(self.export_btn)
-        actions.addStretch()
-        box.addLayout(actions)
+        row.addWidget(self.generate_btn)
+        row.addWidget(self.export_btn)
+        box.addLayout(row)
         root.addWidget(p)
         self.schedule_summary = QLabel("No generated timetable yet.")
         self.schedule_summary.setObjectName("SectionTitle")
         root.addWidget(self.schedule_summary)
         self.schedule_table = self._table(["Day", "Period", "Time", "Subject", "Faculty", "Class"])
+        header = self.schedule_table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.Stretch)
+        header.setSectionResizeMode(4, QHeaderView.Stretch)
+        header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         root.addWidget(self.schedule_table, 1)
 
     def refresh(self):
@@ -981,16 +1049,17 @@ class QuestionPaperPage(QWidget):
         self.pool = QThreadPool.globalInstance()
         self._active_worker = None
         root = QVBoxLayout(self)
-        root.setContentsMargins(34, 28, 34, 32)
-        root.setSpacing(18)
+        root.setContentsMargins(32, 24, 32, 24)
+        root.setSpacing(14)
         root.addWidget(heading("Exam paper generator", "Build a structured 40-mark mid-term paper from topics or lesson PDFs."))
         body = QHBoxLayout()
-        body.setSpacing(18)
+        body.setSpacing(16)
         root.addLayout(body, 1)
 
         form_card, form = card(self, "Paper settings")
-        form_card.setMinimumWidth(360)
+        form_card.setMinimumWidth(410)
         form_card.setMaximumWidth(500)
+        form.setSpacing(8)
         self.course = SymbolComboBox()
         for course_name in sorted({subject.course for subject in self.subject_catalog}):
             self.course.addItem(course_name, course_name)
@@ -1004,7 +1073,7 @@ class QuestionPaperPage(QWidget):
         self.difficulty = SymbolComboBox()
         self.difficulty.addItems(["Easy", "Medium", "Hard"])
         self.topic_choice = SymbolComboBox()
-        self.add_topic_button = make_button("Add topic", icon_name="plus")
+        self.add_topic_button = make_button("Add", icon_name="plus")
         self.add_topic_button.clicked.connect(self.add_selected_topic)
         self.added_topics = QTableWidget(0, 2)
         self.added_topics.setObjectName("AddedTopics")
@@ -1016,16 +1085,19 @@ class QuestionPaperPage(QWidget):
             1, QHeaderView.ResizeToContents
         )
         self.added_topics.verticalHeader().hide()
+        self.added_topics.setShowGrid(False)
         self.added_topics.setSelectionMode(QAbstractItemView.SingleSelection)
         self.added_topics.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.added_topics.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.added_topics.setWordWrap(True)
-        self.added_topics.setMinimumHeight(125)
-        self.added_topics.setMaximumHeight(210)
+        self.added_topics.setMinimumHeight(96)
+        self.added_topics.setMaximumHeight(148)
         self.added_topics.hide()
-        self.topics_empty = QLabel("No topics added yet")
-        self.topics_empty.setObjectName("Muted")
+        self.topics_empty = QLabel("No chapters added yet — choose a subject and add chapters above.")
+        self.topics_empty.setObjectName("EmptyHint")
+        self.topics_empty.setWordWrap(True)
         self.topics_empty.setAlignment(Qt.AlignCenter)
+        self.topics_empty.setMinimumHeight(60)
         self.remove_topic_button = make_button(
             "Remove selected", icon_name="trash"
         )
@@ -1033,7 +1105,8 @@ class QuestionPaperPage(QWidget):
         self.remove_topic_button.clicked.connect(self.remove_selected_topic)
         self.pdf_label = QLabel("No lesson PDFs selected")
         self.pdf_label.setObjectName("Muted")
-        pick = make_button("Choose lesson PDFs", icon_name="pdf")
+        self.pdf_label.setWordWrap(True)
+        pick = make_button("Lesson PDFs", icon_name="pdf")
         pick.clicked.connect(self.choose_pdfs)
         self.programming = QCheckBox("Include programming questions")
         self.language = SymbolComboBox()
@@ -1049,44 +1122,73 @@ class QuestionPaperPage(QWidget):
             ]
         )
         self.language.setCurrentIndex(-1)
-        for label, widget in (
-            ("Course", self.course), ("Semester", self.semester),
-            ("Subject", self.subject),
-            ("Duration", self.duration), ("Difficulty", self.difficulty),
-        ):
-            lab = QLabel(label)
-            lab.setObjectName("FieldLabel")
-            form.addWidget(lab)
-            form.addWidget(widget)
+
+        course_lbl = QLabel("Course")
+        course_lbl.setObjectName("FieldLabel")
+        form.addWidget(course_lbl)
+        form.addWidget(self.course)
+
+        subj_lbl = QLabel("Subject")
+        subj_lbl.setObjectName("FieldLabel")
+        form.addWidget(subj_lbl)
+        form.addWidget(self.subject)
+
+        meta_grid = QGridLayout()
+        meta_grid.setHorizontalSpacing(10)
+        meta_grid.setVerticalSpacing(6)
+        for col, (label, widget) in enumerate((
+            ("Semester", self.semester),
+            ("Duration", self.duration),
+            ("Difficulty", self.difficulty),
+        )):
+            lbl = QLabel(label)
+            lbl.setObjectName("FieldLabel")
+            meta_grid.addWidget(lbl, 0, col)
+            meta_grid.addWidget(widget, 1, col)
+        meta_grid.setColumnStretch(0, 3)
+        meta_grid.setColumnStretch(1, 2)
+        meta_grid.setColumnStretch(2, 2)
+        form.addLayout(meta_grid)
+
         topic_label = QLabel("Choose a chapter")
         topic_label.setObjectName("FieldLabel")
         form.addWidget(topic_label)
         topic_row = QHBoxLayout()
+        topic_row.setSpacing(8)
         topic_row.addWidget(self.topic_choice, 1)
         topic_row.addWidget(self.add_topic_button)
         form.addLayout(topic_row)
+
+        added_row = QHBoxLayout()
         added_topic_label = QLabel("Selected chapters")
         added_topic_label.setObjectName("FieldLabel")
-        form.addWidget(added_topic_label)
+        added_row.addWidget(added_topic_label)
+        added_row.addStretch()
+        added_row.addWidget(self.remove_topic_button)
+        form.addLayout(added_row)
         form.addWidget(self.topics_empty)
         form.addWidget(self.added_topics)
-        topic_actions = QHBoxLayout()
-        topic_actions.addWidget(self.remove_topic_button)
-        topic_actions.addStretch()
-        form.addLayout(topic_actions)
-        form.addWidget(pick)
-        form.addWidget(self.pdf_label)
-        form.addSpacing(4)
+
+        pdf_row = QHBoxLayout()
+        pdf_row.setSpacing(10)
+        pdf_row.addWidget(pick)
+        pdf_row.addWidget(self.pdf_label, 1)
+        form.addLayout(pdf_row)
+
         form.addWidget(self.programming)
-        language_label = QLabel("Programming language")
+        lang_row = QHBoxLayout()
+        lang_row.setSpacing(10)
+        language_label = QLabel("Language")
         language_label.setObjectName("FieldLabel")
-        form.addWidget(language_label)
-        form.addWidget(self.language)
+        lang_row.addWidget(language_label)
+        lang_row.addWidget(self.language, 1)
+        form.addLayout(lang_row)
+
         self._course_changed()
+        form.addStretch()
         self.generate_btn = make_button("Generate question paper", True, "sparkle")
         self.generate_btn.clicked.connect(self.generate)
         form.addWidget(self.generate_btn)
-        form.addStretch()
         body.addWidget(form_card)
 
         preview_card, preview = card(self, "Paper preview")
@@ -1097,9 +1199,10 @@ class QuestionPaperPage(QWidget):
         self.preview.setHtml(_question_paper_html(""))
         preview.addWidget(self.preview, 1)
         actions = QHBoxLayout()
+        actions.setSpacing(10)
         self.export_btn = make_button("Export as text", icon_name="export")
         self.export_btn.clicked.connect(self.export)
-        self.export_pdf_btn = make_button("Export PDF", icon_name="pdf")
+        self.export_pdf_btn = make_button("Export PDF", True, "pdf")
         self.export_pdf_btn.clicked.connect(self.export_pdf)
         actions.addStretch()
         actions.addWidget(self.export_btn)
@@ -1322,13 +1425,45 @@ class QuestionPaperPage(QWidget):
 
 
 class PlaceholderPage(QWidget):
+    _DESCRIPTIONS = {
+        "co_entry": (
+            "CO Marks Entry",
+            "Course outcome mapping and internal assessment mark entry.",
+            "This module will connect directly to the indexed C-23 syllabus topics and CO labels stored in cms.db.",
+        ),
+        "admission": (
+            "Admissions",
+            "Student intake, cohort assignment, and admission records.",
+            "This module will manage student enrollment rosters linked to timetable cohorts.",
+        ),
+        "semester_marks": (
+            "Semester marks",
+            "End-semester theory and lab assessment marks.",
+            "This module will record semester marks per subject and compute student totals.",
+        ),
+        "attendance": (
+            "Attendance",
+            "Daily class attendance tracking across scheduled periods.",
+            "This module will link with Timetable Studio periods to log attendance per session.",
+        ),
+    }
+
     def __init__(self, key: str, parent=None):
         super().__init__(parent)
+        title, subtitle, detail = self._DESCRIPTIONS.get(
+            key,
+            (
+                key.replace("_", " ").title(),
+                "This workspace is planned and has not been implemented yet.",
+                "This module will become available once its workflow is implemented.",
+            ),
+        )
         root = QVBoxLayout(self)
-        root.setContentsMargins(34, 30, 34, 34)
-        root.addWidget(heading(key.replace("_", " ").title(), "This workspace is planned and has not been implemented yet."))
-        p, box = card(self, "Coming soon")
-        note = QLabel("The navigation and visual system are ready. This module will become available when its workflow is implemented.")
+        root.setContentsMargins(32, 24, 32, 24)
+        root.setSpacing(16)
+        root.addWidget(heading(title, subtitle))
+        p, box = card(self, "Planned workflow")
+        note = QLabel(detail)
         note.setObjectName("Muted")
         note.setWordWrap(True)
         box.addWidget(note)
@@ -1359,29 +1494,31 @@ class CMSWindow(QMainWindow):
 
         self.sidebar = QFrame()
         self.sidebar.setObjectName("Sidebar")
-        self.sidebar.setFixedWidth(248)
+        self.sidebar.setFixedWidth(236)
         side = QVBoxLayout(self.sidebar)
-        side.setContentsMargins(20, 26, 20, 22)
-        side.setSpacing(9)
+        side.setContentsMargins(16, 22, 16, 18)
+        side.setSpacing(6)
 
         brand = QHBoxLayout()
+        brand.setSpacing(10)
         mark = QLabel("C")
         mark.setObjectName("BrandMark")
         mark.setAlignment(Qt.AlignCenter)
         brand.addWidget(mark)
         brand_text = QVBoxLayout()
+        brand_text.setSpacing(1)
         name = QLabel("CAMPUS")
         name.setObjectName("BrandName")
-        caption = QLabel("CONTROL CENTER")
+        caption = QLabel("CMS DESKTOP")
         caption.setObjectName("BrandCaption")
         brand_text.addWidget(name)
         brand_text.addWidget(caption)
         brand.addLayout(brand_text)
         brand.addStretch()
         side.addLayout(brand)
-        side.addSpacing(38)
+        side.addSpacing(24)
 
-        section = QLabel("NAVIGATION")
+        section = QLabel("MODULES")
         section.setObjectName("NavSection")
         side.addWidget(section)
         self.nav_buttons = {}
@@ -1392,8 +1529,8 @@ class CMSWindow(QMainWindow):
             btn.setAccessibleName(label)
             btn.setToolTip(label)
             btn.setIcon(make_icon(icon_name, NAV_MUTED))
-            btn.setIconSize(QSize(20, 20))
-            btn.setMinimumHeight(46)
+            btn.setIconSize(QSize(18, 18))
+            btn.setMinimumHeight(40)
             btn.setCheckable(True)
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda checked=False, k=key: self.navigate(k))
@@ -1402,16 +1539,13 @@ class CMSWindow(QMainWindow):
             self.nav_icon_names[key] = icon_name
 
         side.addStretch()
-        db_caption = QLabel("SYSTEM STATUS")
+        db_caption = QLabel("DATABASE")
         db_caption.setObjectName("NavSection")
         side.addWidget(db_caption)
         self.db_status = QLabel("SQLite · Checking…")
         self.db_status.setObjectName("DbStatus")
         self.db_status.setWordWrap(True)
         side.addWidget(self.db_status)
-        footer = QLabel("COLLEGE MANAGEMENT SYSTEM\nDESKTOP EDITION")
-        footer.setObjectName("SidebarFooter")
-        side.addWidget(footer)
         layout.addWidget(self.sidebar)
 
         right = QWidget()
@@ -1422,12 +1556,12 @@ class CMSWindow(QMainWindow):
         topbar = QFrame()
         topbar.setObjectName("Topbar")
         top_layout = QHBoxLayout(topbar)
-        top_layout.setContentsMargins(32, 15, 34, 15)
+        top_layout.setContentsMargins(32, 13, 32, 13)
         self.breadcrumb = QLabel("CAMPUS  /  OVERVIEW")
         self.breadcrumb.setObjectName("Breadcrumb")
         top_layout.addWidget(self.breadcrumb)
         top_layout.addStretch()
-        self.clock_label = QLabel("OVERVIEW")
+        self.clock_label = QLabel("DCME · C-23")
         self.clock_label.setObjectName("TopbarHint")
         top_layout.addWidget(self.clock_label)
         right_layout.addWidget(topbar)
@@ -1437,7 +1571,7 @@ class CMSWindow(QMainWindow):
 
     def _build_pages(self):
         self.pages = {}
-        self.dashboard = DashboardPage()
+        self.dashboard = DashboardPage(self.service)
         self.dashboard.navigate.connect(self.navigate)
         self.pages["dashboard"] = self.dashboard
         self.pages["timetable"] = TimetablePage(self.service)
@@ -1463,16 +1597,18 @@ class CMSWindow(QMainWindow):
             return
         index = list(self.pages).index(key)
         self.stack.setCurrentIndex(index)
+        if key == "dashboard":
+            self.dashboard.refresh_summary()
         for item, btn in self.nav_buttons.items():
             selected = item == key
             btn.setChecked(selected)
             btn.setIcon(
                 make_icon(
                     self.nav_icon_names[item],
-                    "#55E0CB" if selected else NAV_MUTED,
+                    "#FFFFFF" if selected else NAV_MUTED,
                 )
             )
-        self.clock_label.setText(dict((k, label.upper()) for k, label, _ in MODULES).get(key, "WORKSPACE"))
+        self.clock_label.setText("DCME · C-23")
         self.breadcrumb.setText("CAMPUS  /  " + dict((k, label.upper()) for k, label, _ in MODULES).get(key, "WORKSPACE"))
         self.statusBar().showMessage("Ready", 2500)
 
@@ -1487,7 +1623,11 @@ class CMSWindow(QMainWindow):
 
     def _db_checked(self, result):
         ok, message = result
-        self.db_status.setText(("●  SQLite connected" if ok else "●  SQLite unavailable") + "\n" + message)
+        db_name = Path(get_db_path()).name
+        status_line = "●  SQLite connected" if ok else "●  SQLite unavailable"
+        detail_line = db_name if ok else message
+        self.db_status.setText(f"{status_line}\n{detail_line}")
+        self.db_status.setToolTip(message)
         self.db_status.setProperty("connected", ok)
         self.db_status.style().unpolish(self.db_status)
         self.db_status.style().polish(self.db_status)
@@ -1504,96 +1644,90 @@ def apply_theme(app: QApplication):
     app.setFont(QFont("Segoe UI", 10))
     app.setStyleSheet("""
         * { font-family: "Segoe UI"; }
-        QWidget { color: #1D2B42; font-size: 10pt; }
+        QWidget { color: #182436; font-size: 10pt; }
         QMainWindow, #MainArea, QWidget#PageSurface, QScrollArea#PageScrollArea,
         QScrollArea#PageScrollArea > QWidget > QWidget { background: #EEF3F8; }
         QScrollArea { border: 0; background: #EEF3F8; }
         QScrollArea::viewport { background: #EEF3F8; border: 0; }
-        #Sidebar { background: #142239; border-right: 1px solid #26374F; }
-        #BrandMark { background: #55D8C5; color: #10243A; border-radius: 13px; font-size: 21pt; font-weight: 900; min-width: 46px; max-width: 46px; min-height: 46px; max-height: 46px; }
-        #BrandName { color: #F5F8FC; font-size: 12pt; font-weight: 850; letter-spacing: 1.2px; }
-        #BrandCaption { color: #A1B1C5; font-size: 7pt; font-weight: 800; letter-spacing: 1.1px; }
-        #NavSection { color: #A1B1C5; font-size: 8pt; font-weight: 850; letter-spacing: 1.4px; padding: 0 10px 9px; }
-        QPushButton#NavButton { color: #C2CDDA; background: transparent; border: 1px solid transparent; text-align: left; border-radius: 10px; padding: 12px 13px; font-size: 10pt; font-weight: 650; }
-        QPushButton#NavButton:hover { color: #FFFFFF; background: #20344F; border-color: #314863; }
-        QPushButton#NavButton:checked { color: #0F766E; background: #D9F3EF; border: 1px solid #B6E7DF; border-left: 3px solid #0F9B8E; padding-left: 11px; }
-        #DbStatus { color: #D3DCE7; background: #1B2C44; border: 1px solid #354862; border-radius: 10px; padding: 12px; font-size: 8pt; }
-        #DbStatus[connected="true"] { color: #79E2BD; }
-        #SidebarFooter { color: #9AABC0; font-size: 8pt; padding: 10px 5px 0; }
+        #Sidebar { background: #142239; border-right: 1px solid #22344D; }
+        #BrandMark { background: #3152D8; color: #FFFFFF; border-radius: 10px; font-size: 16pt; font-weight: 800; min-width: 38px; max-width: 38px; min-height: 38px; max-height: 38px; }
+        #BrandName { color: #F8FAFC; font-size: 11pt; font-weight: 800; letter-spacing: 1px; }
+        #BrandCaption { color: #94A3B8; font-size: 7pt; font-weight: 700; letter-spacing: 1px; }
+        #NavSection { color: #7E91AA; font-size: 7.5pt; font-weight: 800; letter-spacing: 1.2px; padding: 6px 10px 4px; }
+        QPushButton#NavButton { color: #C2CDDA; background: transparent; border: 1px solid transparent; text-align: left; border-radius: 8px; padding: 9px 12px; font-size: 9.5pt; font-weight: 600; }
+        QPushButton#NavButton:hover { color: #FFFFFF; background: #1E314D; }
+        QPushButton#NavButton:checked { color: #FFFFFF; background: #263E63; border: 1px solid #35527E; border-left: 3px solid #6085FF; padding-left: 10px; font-weight: 700; }
+        #DbStatus { color: #CBD5E1; background: #1B2C44; border: 1px solid #2B3F5C; border-radius: 8px; padding: 10px 12px; font-size: 8pt; }
+        #DbStatus[connected="true"] { color: #6EE7B7; }
         #Topbar { background: #FFFFFF; border-bottom: 1px solid #D8E1EC; }
-        #Breadcrumb { color: #63748B; font-size: 8pt; font-weight: 850; letter-spacing: 1.2px; }
-        #TopbarHint { color: #0F766E; font-size: 8pt; font-weight: 800; letter-spacing: 1px; }
-        #PageTitle { color: #1D2B42; font-size: 25pt; font-weight: 850; letter-spacing: -0.6px; }
-        #PageSubtitle, #Muted { color: #66768B; }
-        #Eyebrow, #SectionHint { color: #66768B; font-size: 8pt; font-weight: 850; letter-spacing: 1.4px; }
-        #SectionTitle { color: #1D2B42; font-size: 14pt; font-weight: 800; }
-        #WelcomePanel { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #173C63, stop:0.58 #176B75, stop:1 #168A7A); border: 1px solid #247F82; border-radius: 18px; }
-        #HeroEyebrow { color: #9CEBE0; font-size: 8pt; font-weight: 850; letter-spacing: 1.6px; }
-        #WelcomeTitle { color: #FFFFFF; font-size: 23pt; font-weight: 900; }
-        #WelcomeCopy { color: #D1F0EC; font-size: 10pt; }
-        #HeroMark { color: #8CE7D9; background: #15515A; border: 1px solid #4BA89E; border-radius: 22px; font-size: 25pt; font-weight: 900; min-width: 116px; max-width: 116px; min-height: 116px; max-height: 116px; }
-        QFrame#Card { background: #FFFFFF; border: 1px solid #DCE4EE; border-radius: 15px; }
-        QFrame#Card:hover { background: #FBFCFE; border-color: #B8C9DC; }
-        #CardTitle { color: #263750; font-size: 11pt; font-weight: 750; }
-        #StatValue { color: #172A43; font-size: 25pt; font-weight: 900; }
-        #CardNumber { color: #0F766E; background: #E2F5F1; border: 1px solid #BFE7E0; border-radius: 8px; padding: 5px 9px; font-size: 8pt; font-weight: 900; }
-        #ModuleTitle { color: #1D2B42; font-size: 13pt; font-weight: 800; }
-        #Tag { color: #36516A; background: #EAF1F7; border: 1px solid #D5E0EB; border-radius: 7px; padding: 5px 8px; font-size: 7pt; font-weight: 850; }
-        #Status { color: #087C60; font-size: 8pt; font-weight: 850; }
-        #PlannedStatus { color: #93620B; font-size: 8pt; font-weight: 850; }
-        #InfoBanner { color: #17635E; background: #E1F4F0; border: 1px solid #B5E4DC; border-radius: 10px; padding: 11px 14px; }
-        #FieldLabel { color: #43536A; font-size: 9pt; font-weight: 750; }
-        QLineEdit, QComboBox, QSpinBox, QPlainTextEdit { background: #FFFFFF; color: #1D2B42; border: 1px solid #C9D5E2; border-radius: 9px; padding: 9px 11px; selection-background-color: #C8EDE7; selection-color: #173C3A; min-height: 22px; }
+        #Breadcrumb { color: #5B6B82; font-size: 8pt; font-weight: 800; letter-spacing: 1.1px; }
+        #TopbarHint { color: #5B6B82; background: #F1F5F9; border: 1px solid #D8E1EC; border-radius: 6px; padding: 3px 9px; font-size: 7.5pt; font-weight: 700; letter-spacing: 0.6px; }
+        #PageTitle { color: #182436; font-size: 21pt; font-weight: 800; letter-spacing: -0.4px; }
+        #PageSubtitle, #Muted { color: #5B6B82; font-size: 9.5pt; }
+        #SectionTitle { color: #182436; font-size: 11.5pt; font-weight: 750; }
+        QFrame#Card { background: #FFFFFF; border: 1px solid #D8E1EC; border-radius: 12px; }
+        #CardTitle { color: #1E293B; font-size: 11pt; font-weight: 750; }
+        #ModuleTitle { color: #182436; font-size: 13pt; font-weight: 800; }
+        #MetricLine { color: #334155; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 8px 12px; font-size: 9pt; font-weight: 600; }
+        #StatusPill { color: #0E7C6B; background: #E3F5F1; border: 1px solid #B6E3DA; border-radius: 6px; padding: 3px 8px; font-size: 7.5pt; font-weight: 800; letter-spacing: 0.6px; }
+        #PlannedItem { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 9px; }
+        #PlannedTitle { color: #1E293B; font-size: 10pt; font-weight: 700; }
+        #PlannedPill { color: #9A6700; background: #FEF5E7; border: 1px solid #F7DFB2; border-radius: 6px; padding: 2px 7px; font-size: 7pt; font-weight: 800; letter-spacing: 0.5px; }
+        #InfoBanner { color: #0E6255; background: #E6F6F2; border: 1px solid #BCE5DC; border-radius: 8px; padding: 9px 13px; font-size: 9pt; font-weight: 600; }
+        #EmptyHint { color: #5B6B82; background: #F8FAFC; border: 1px dashed #CBD5E1; border-radius: 8px; padding: 10px 12px; font-size: 9pt; }
+        #FieldLabel { color: #334155; font-size: 8.5pt; font-weight: 700; }
+        QLineEdit, QComboBox, QSpinBox, QPlainTextEdit { background: #FFFFFF; color: #182436; border: 1px solid #C9D5E2; border-radius: 8px; padding: 7px 10px; selection-background-color: #DBE4FF; selection-color: #1E3A8A; min-height: 20px; }
         QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QPlainTextEdit:hover { border-color: #8EA5BC; }
-        QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus { border: 1px solid #0F9B8E; background: #FFFFFF; }
-        QTableWidget#AddedTopics { background: #F7F9FC; color: #1D2B42; border: 1px solid #D8E1EC; border-radius: 9px; outline: 0; }
-        QTableWidget#AddedTopics::item { background: #FFFFFF; padding: 7px 9px; border-bottom: 1px solid #E7EDF3; }
-        QTableWidget#AddedTopics::item:selected { background: #DDF1ED; color: #174D49; }
-        QTextBrowser#PaperPreview { background: #EEF3F8; color: #1D2B42; border: 1px solid #D8E1EC; border-radius: 10px; padding: 8px; selection-background-color: #C8EDE7; selection-color: #173C3A; }
-        QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 36px; background: #F1F5F9; border-left: 1px solid #D8E1EC; border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
+        QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus { border: 1px solid #3152D8; background: #FFFFFF; }
+        QTableWidget#AddedTopics { background: #FFFFFF; color: #182436; border: 1px solid #D8E1EC; border-radius: 8px; outline: 0; }
+        QTableWidget#AddedTopics::item { background: #FFFFFF; padding: 6px 8px; border-bottom: 1px solid #E7EDF3; }
+        QTableWidget#AddedTopics::item:selected { background: #EEF2FF; color: #1E3A8A; }
+        QTextBrowser#PaperPreview { background: #EEF3F8; color: #182436; border: 1px solid #D8E1EC; border-radius: 8px; padding: 4px; selection-background-color: #DBE4FF; selection-color: #1E3A8A; }
+        QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 32px; background: #F4F7FA; border-left: 1px solid #D8E1EC; border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
         QComboBox::down-arrow { image: none; width: 0; height: 0; }
-        QSpinBox, QDoubleSpinBox { padding-right: 38px; }
-        QSpinBox::up-button, QDoubleSpinBox::up-button { subcontrol-origin: border; subcontrol-position: top right; width: 30px; background: #F1F5F9; border-left: 1px solid #D8E1EC; border-bottom: 1px solid #D8E1EC; border-top-right-radius: 8px; }
-        QSpinBox::down-button, QDoubleSpinBox::down-button { subcontrol-origin: border; subcontrol-position: bottom right; width: 30px; background: #F1F5F9; border-left: 1px solid #D8E1EC; border-top: 1px solid #D8E1EC; border-bottom-right-radius: 8px; }
-        QSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover { background: #DCEBEF; }
-        QSpinBox::up-button:pressed, QSpinBox::down-button:pressed, QDoubleSpinBox::up-button:pressed, QDoubleSpinBox::down-button:pressed { background: #C7E4E0; }
-        QComboBox QAbstractItemView { background: #FFFFFF; color: #1D2B42; border: 1px solid #C9D5E2; selection-background-color: #DDF1ED; selection-color: #174D49; padding: 4px; }
-        QPushButton#ActionButton, QPushButton { color: #34445C; background-color: #F2F5F9; border: 1px solid #CFD9E5; border-radius: 9px; padding: 10px 16px; font-weight: 750; min-height: 20px; }
-        QPushButton#ActionButton:hover, QPushButton:hover { color: #1C314B; background-color: #E5ECF4; border-color: #B7C7D9; }
-        QPushButton#ActionButton:pressed, QPushButton:pressed { color: #172A43; background-color: #D9E4EF; }
-        QPushButton[primary="true"] { color: #FFFFFF; background-color: #3864D9; border: 1px solid #3864D9; font-weight: 850; }
-        QPushButton[primary="true"]:hover { color: #FFFFFF; background-color: #2E56C5; border-color: #2E56C5; }
-        QPushButton[primary="true"]:pressed { color: #FFFFFF; background-color: #2449AE; }
-        QPushButton[primary="true"]:disabled { color: #E4EAF6; background-color: #98AADD; border-color: #98AADD; }
-        QPushButton:disabled { color: #93A0B1; background-color: #EFF2F6; border-color: #DFE5EC; }
-        QToolButton { color: #34445C; background: #F2F5F9; border: 1px solid #CFD9E5; border-radius: 8px; padding: 6px; }
-        QToolButton:hover { background: #E5ECF4; border-color: #B7C7D9; }
-        QToolButton:pressed { background: #C7E4E0; }
+        QSpinBox, QDoubleSpinBox { padding-right: 34px; }
+        QSpinBox::up-button, QDoubleSpinBox::up-button { subcontrol-origin: border; subcontrol-position: top right; width: 28px; background: #F4F7FA; border-left: 1px solid #D8E1EC; border-bottom: 1px solid #D8E1EC; border-top-right-radius: 7px; }
+        QSpinBox::down-button, QDoubleSpinBox::down-button { subcontrol-origin: border; subcontrol-position: bottom right; width: 28px; background: #F4F7FA; border-left: 1px solid #D8E1EC; border-top: 1px solid #D8E1EC; border-bottom-right-radius: 7px; }
+        QSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover { background: #E6ECF4; }
+        QSpinBox::up-button:pressed, QSpinBox::down-button:pressed, QDoubleSpinBox::up-button:pressed, QDoubleSpinBox::down-button:pressed { background: #D8E2EE; }
+        QComboBox QAbstractItemView { background: #FFFFFF; color: #182436; border: 1px solid #C9D5E2; selection-background-color: #EEF2FF; selection-color: #1E3A8A; padding: 4px; }
+        QPushButton, QPushButton#ActionButton { color: #334155; background-color: #F4F7FA; border: 1px solid #CFD9E5; border-radius: 8px; padding: 8px 14px; font-weight: 700; min-height: 20px; }
+        QPushButton:hover, QPushButton#ActionButton:hover { color: #182436; background-color: #E8EEF5; border-color: #B4C3D4; }
+        QPushButton:pressed, QPushButton#ActionButton:pressed { color: #182436; background-color: #DCE5F0; }
+        QPushButton[primary="true"], QPushButton#ActionButton[primary="true"] { color: #FFFFFF; background-color: #3152D8; border: 1px solid #3152D8; font-weight: 750; }
+        QPushButton[primary="true"]:hover, QPushButton#ActionButton[primary="true"]:hover { color: #FFFFFF; background-color: #2544BF; border-color: #2544BF; }
+        QPushButton[primary="true"]:pressed, QPushButton#ActionButton[primary="true"]:pressed { color: #FFFFFF; background-color: #1D37A3; border-color: #1D37A3; }
+        QPushButton[primary="true"]:disabled, QPushButton#ActionButton[primary="true"]:disabled { color: #E4EAF6; background-color: #93A6DF; border-color: #93A6DF; }
+        QPushButton:disabled, QPushButton#ActionButton:disabled { color: #94A3B8; background-color: #F1F5F9; border-color: #E2E8F0; }
+        QToolButton { color: #334155; background: #F4F7FA; border: 1px solid #CFD9E5; border-radius: 8px; padding: 6px; }
+        QToolButton:hover { background: #E8EEF5; border-color: #B4C3D4; }
+        QToolButton:pressed { background: #DCE5F0; }
         QTabWidget::pane { background: transparent; border: 0; top: -1px; }
-        QTabBar::tab { color: #66768B; background: transparent; padding: 13px 19px; border-bottom: 2px solid transparent; font-weight: 750; }
-        QTabBar::tab:hover { color: #176B72; background: #E7F1F3; }
-        QTabBar::tab:selected { color: #0F766E; border-bottom: 2px solid #0F9B8E; }
-        QTableWidget { background: #FFFFFF; alternate-background-color: #F5F8FC; color: #25364E; border: 1px solid #D5DFEA; border-radius: 11px; gridline-color: #E6ECF3; selection-background-color: #D9F0EB; selection-color: #174D49; outline: 0; }
-        QTableWidget::item { min-height: 34px; padding: 8px; border: 0; }
-        QTableWidget::item:selected { background: #D9F0EB; color: #174D49; }
+        QTabBar { border-bottom: 1px solid #D8E1EC; }
+        QTabBar::tab { color: #5B6B82; background: transparent; padding: 10px 16px; border-bottom: 2px solid transparent; font-weight: 700; }
+        QTabBar::tab:hover { color: #182436; background: #E6ECF4; }
+        QTabBar::tab:selected { color: #3152D8; border-bottom: 2px solid #3152D8; }
+        QTableWidget { background: #FFFFFF; alternate-background-color: #F8FAFC; color: #1E293B; border: 1px solid #D5DFEA; border-radius: 10px; gridline-color: #E8EEF5; selection-background-color: #EEF2FF; selection-color: #1E3A8A; outline: 0; }
+        QTableWidget::item { min-height: 32px; padding: 6px 10px; border-bottom: 1px solid #EEF2F6; }
+        QTableWidget::item:selected { background: #EEF2FF; color: #1E3A8A; }
         QHeaderView { border: 0; }
-        QHeaderView::section { color: #4B5D75; background: #EAF0F6; border: 0; border-bottom: 1px solid #D7E0EA; padding: 12px; font-weight: 850; }
-        QScrollBar:vertical { background: #E7EDF4; width: 11px; margin: 3px; border-radius: 5px; }
-        QScrollBar::handle:vertical { background: #B7C6D7; min-height: 30px; border-radius: 5px; }
-        QScrollBar::handle:vertical:hover { background: #8FA4BA; }
+        QHeaderView::section { color: #475569; background: #F1F5F9; border: 0; border-bottom: 1px solid #D8E1EC; padding: 10px; font-size: 9pt; font-weight: 750; }
+        QScrollBar:vertical { background: #EEF3F8; width: 10px; margin: 2px; border-radius: 5px; }
+        QScrollBar::handle:vertical { background: #BDCAD8; min-height: 28px; border-radius: 5px; }
+        QScrollBar::handle:vertical:hover { background: #94A6BA; }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-        QScrollBar:horizontal { background: #E7EDF4; height: 11px; margin: 3px; border-radius: 5px; }
-        QScrollBar::handle:horizontal { background: #B7C6D7; min-width: 30px; border-radius: 5px; }
+        QScrollBar:horizontal { background: #EEF3F8; height: 10px; margin: 2px; border-radius: 5px; }
+        QScrollBar::handle:horizontal { background: #BDCAD8; min-width: 28px; border-radius: 5px; }
         QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
-        QCheckBox { color: #34445C; spacing: 9px; font-weight: 650; }
-        QCheckBox::indicator { width: 17px; height: 17px; }
+        QCheckBox { color: #334155; spacing: 8px; font-weight: 600; }
+        QCheckBox::indicator { width: 16px; height: 16px; }
         QCheckBox::indicator:unchecked { background: #FFFFFF; border: 1px solid #AEBCCD; border-radius: 4px; }
-        QCheckBox::indicator:checked { background: #0F9B8E; border: 1px solid #0F9B8E; border-radius: 4px; }
-        QProgressBar { background: #E7EDF4; color: #34445C; border: 1px solid #D5DFEA; border-radius: 6px; text-align: center; min-height: 10px; }
-        QProgressBar::chunk { background: #0F9B8E; border-radius: 5px; }
-        QStatusBar { color: #66768B; background: #FFFFFF; border-top: 1px solid #D8E1EC; }
-        QMessageBox { background: #FFFFFF; color: #1D2B42; }
-        QMessageBox QLabel { color: #1D2B42; }
+        QCheckBox::indicator:checked { background: #3152D8; border: 1px solid #3152D8; border-radius: 4px; }
+        QProgressBar { background: #E7EDF4; color: #334155; border: 1px solid #D5DFEA; border-radius: 6px; text-align: center; min-height: 10px; }
+        QProgressBar::chunk { background: #3152D8; border-radius: 5px; }
+        QStatusBar { color: #5B6B82; background: #FFFFFF; border-top: 1px solid #D8E1EC; }
+        QMessageBox { background: #FFFFFF; color: #182436; }
+        QMessageBox QLabel { color: #182436; }
     """)
 
 
