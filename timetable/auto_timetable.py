@@ -17,6 +17,7 @@ from __future__ import annotations
 from collections import defaultdict
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import date
 import random
 
 from db import get_connection
@@ -534,8 +535,37 @@ def generate_auto_schedule(assignments: list[AssignedSubject]) -> AutoScheduleRe
     return AutoScheduleResult(entries=entries, conflicts=conflicts)
 
 
-def load_assigned_subjects(conn) -> list[AssignedSubject]:
-    """Load faculty->subject assignments and expand each to both 1st Shift and 2nd Shift."""
+def third_year_half_for_date(target: date | None = None) -> str:
+    """Return the 3rd-year rotation half from calendar date.
+
+    - May 15 to Nov 14 -> 'H1' (Shift 1: Sem 6 IT, Shift 2: Sem 5 campus).
+    - Nov 15 to May 14 -> 'H2' (Shift 2: Sem 6 IT, Shift 1: Sem 5 campus).
+    """
+    d = target or date.today()
+    md = (d.month, d.day)
+    return "H1" if (5, 15) <= md < (11, 15) else "H2"
+
+
+def active_sem5_shift(third_year_half: str | None = None) -> str:
+    """Return the active on-campus shift for 5th semester."""
+    half = third_year_half if third_year_half in {"H1", "H2"} else third_year_half_for_date()
+    return "2nd Shift" if half == "H1" else "1st Shift"
+
+
+def shifts_for_semester(semester: int, third_year_half: str | None = None) -> tuple[str, ...]:
+    if semester == 5:
+        return (active_sem5_shift(third_year_half),)
+    if semester == 6:
+        return ()
+    return SHIFTS
+
+
+def load_assigned_subjects(conn, third_year_half: str = "H1") -> list[AssignedSubject]:
+    """Load faculty->subject assignments and expand to active shift(s).
+
+    Sem 1/3/4 expand to both shifts; Sem 5 expands only to the single active shift
+    for the selected 3rd-year half. Never deletes or modifies any other table.
+    """
     cols = {r[1] for r in conn.execute("PRAGMA table_info(subjects)")}
     has_wp = "weekly_periods" in cols
     wp_expr = "sub.weekly_periods" if has_wp else "NULL"
@@ -571,11 +601,12 @@ def load_assigned_subjects(conn) -> list[AssignedSubject]:
     ).fetchall()
     expanded: list[AssignedSubject] = []
     for r in rows:
-        for shift in SHIFTS:
+        sem = int(r[1])
+        for shift in shifts_for_semester(sem, third_year_half):
             expanded.append(
                 AssignedSubject(
                     curriculum=str(r[0]),
-                    semester=int(r[1]),
+                    semester=sem,
                     subject_code=str(r[2]),
                     subject_name=str(r[3]),
                     is_lab=bool(r[4]),
@@ -616,11 +647,44 @@ def ensure_auto_timetable_table(conn) -> None:
     )
 
 
-def rebuild_and_save_auto_timetable() -> AutoScheduleResult:
-    """Recompute the conflict-free timetable from DB assignments and persist it."""
+def ensure_settings_table(conn) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )
+        """
+    )
+
+
+def get_third_year_half() -> str:
+    return third_year_half_for_date()
+
+
+def set_third_year_half(half: str) -> None:
+    value = "H2" if half == "H2" else "H1"
+    with closing(get_connection()) as conn:
+        ensure_settings_table(conn)
+        conn.execute(
+            """
+            INSERT INTO app_settings (key, value) VALUES ('third_year_half', ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            """,
+            (value,),
+        )
+        conn.commit()
+
+
+def rebuild_and_save_auto_timetable(third_year_half: str | None = None) -> AutoScheduleResult:
+    """Recompute the conflict-free timetable from DB assignments and persist it.
+
+    Only updates ``auto_timetable``; never deletes attendance, CO, semester, or assignment data.
+    """
+    half = third_year_half if third_year_half in {"H1", "H2"} else get_third_year_half()
     with closing(get_connection()) as conn:
         ensure_auto_timetable_table(conn)
-        assignments = load_assigned_subjects(conn)
+        assignments = load_assigned_subjects(conn, third_year_half=half)
         result = generate_auto_schedule(assignments)
         conn.execute("DELETE FROM auto_timetable")
         conn.executemany(

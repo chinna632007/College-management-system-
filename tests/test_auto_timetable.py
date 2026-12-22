@@ -135,6 +135,67 @@ class TestAutoTimetable(unittest.TestCase):
         self.assertEqual(len(s2_act), 3)
         self.assertEqual(s1_act & s2_act, set())
 
+    def test_sem5_only_generates_active_shift_and_preserves_other_data(self):
+        import os
+        import tempfile
+        from contextlib import closing
+        from attendance import AttendanceStore
+        from db import ensure_master_tables, get_connection
+        from datetime import date
+        from timetable.auto_timetable import (
+            rebuild_and_save_auto_timetable,
+            shifts_for_semester,
+            third_year_half_for_date,
+        )
+
+        # May 15 - Nov 14 -> H1 (Shift 1 IT / Shift 2 Sem 5)
+        self.assertEqual(third_year_half_for_date(date(2026, 5, 14)), "H2")
+        self.assertEqual(third_year_half_for_date(date(2026, 5, 15)), "H1")
+        self.assertEqual(third_year_half_for_date(date(2026, 8, 1)), "H1")
+        self.assertEqual(third_year_half_for_date(date(2026, 11, 14)), "H1")
+        # Nov 15 - May 14 -> H2 (Shift 2 IT / Shift 1 Sem 5)
+        self.assertEqual(third_year_half_for_date(date(2026, 11, 15)), "H2")
+        self.assertEqual(third_year_half_for_date(date(2026, 12, 23)), "H2")
+
+        self.assertEqual(shifts_for_semester(5, "H1"), ("2nd Shift",))
+        self.assertEqual(shifts_for_semester(5, "H2"), ("1st Shift",))
+        self.assertEqual(shifts_for_semester(4, "H1"), ("1st Shift", "2nd Shift"))
+        self.assertEqual(shifts_for_semester(6, "H1"), ())
+
+        with tempfile.TemporaryDirectory() as directory:
+            prev = os.environ.get("DB_PATH")
+            os.environ["DB_PATH"] = os.path.join(directory, "tt-half.db")
+            try:
+                ensure_master_tables()
+                with closing(get_connection()) as conn:
+                    conn.execute(
+                        "CREATE TABLE IF NOT EXISTS faculty_subjects (staff_id TEXT, curriculum TEXT, subject_code TEXT, PRIMARY KEY (staff_id, curriculum, subject_code))"
+                    )
+                    conn.execute(
+                        "INSERT OR IGNORE INTO subjects (curriculum, subject_code, subject_name, semester, course_name, programming_language, weekly_periods) VALUES ('C23', 'CM-505', 'Python Programming', 5, 'DCME', 'Python', 5)"
+                    )
+                    conn.execute(
+                        "INSERT OR IGNORE INTO faculty_subjects VALUES ('S001', 'C23', 'CM-505')"
+                    )
+                    conn.commit()
+                att = AttendanceStore()
+                att.set_status("C23", 5, "1st Shift", "2026-12", "24010-CM-001", 1, "P")
+
+                res_h1 = rebuild_and_save_auto_timetable("H1")
+                self.assertEqual({e.shift for e in res_h1.entries}, {"2nd Shift"})
+                # Inactive Shift 1 attendance data must remain untouched.
+                pins, data = att.load_month("C23", 5, "1st Shift", "2026-12")
+                self.assertEqual(pins, ["24010-CM-001"])
+                self.assertEqual(data["24010-CM-001"], {1: "P"})
+
+                res_h2 = rebuild_and_save_auto_timetable("H2")
+                self.assertEqual({e.shift for e in res_h2.entries}, {"1st Shift"})
+            finally:
+                if prev is None:
+                    os.environ.pop("DB_PATH", None)
+                else:
+                    os.environ["DB_PATH"] = prev
+
 
 if __name__ == "__main__":
     unittest.main()

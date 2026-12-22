@@ -1,102 +1,120 @@
-CMS Database Tables (cms.db)
-============================
-Total tables: 22
+College Management System (CMS) - SQLite Database Tables (cms.db)
+Total tables: 26 (excluding sqlite_sequence)
 
---- CORE / MASTER TABLES ---
-
+1. MASTER / CURRICULUM CATALOG
+------------------------------
 curriculums (3 rows)
-  Stores curriculum codes and their starting year (C20: 2020, C23: 2023, C26: 2026).
-  Columns: curriculum (PK), start_year (UNIQUE)
+  Stores supported curriculum versions and their start years (C20, C23, C26).
+  Columns: curriculum (PK), start_year
 
-staff (5 rows)
-  Stores college staff members used across modules (Anasuya, Veerababu, Pravalika, Pratyusha, Kiran).
+staff (11 rows)
+  Stores faculty / staff members used for timetable assignments and scheduling.
   Columns: staff_id (PK), name, email, max_periods_per_day, is_active
 
 subjects (39 rows)
-  Stores subjects per curriculum, linked to curriculums.
-  Columns: curriculum (PK, FK -> curriculums.curriculum), subject_code (PK), subject_name, semester, course_name, programming_language
+  Multi-curriculum subject catalog with official weekly period counts from the DCME PDF.
+  Columns: curriculum (PK, FK), subject_code (PK), subject_name, semester, course_name, programming_language, weekly_periods
 
 exam_types (13 rows)
-  Stores exams conducted per curriculum and semester (Mid 1, Mid 2, Mid 3 for 1st year, End Exam) with max marks.
-  Columns: id (PK), curriculum (FK -> curriculums.curriculum), semester, exam_name, max_marks
+  Defines mid exams per curriculum and semester (e.g., Mid 1-3 for Sem 1, Mid 1-2 for Sem 3/4/5).
+  Columns: id (PK), curriculum (FK), semester, exam_name, max_marks
 
 topics (2824 rows)
-  Stores syllabus chapters, subtopics, and course outcome (CO) labels per curriculum and subject, linked to subjects.
-  Columns: id (PK), curriculum (FK), subject_code (FK), topic_code, topic_index, topic_type, course_outcome, parent_topic_code, parent_topic_id (self-FK), title, sort_order, source_page
+  Full syllabus hierarchy (chapters, topics, subtopics) and CO labels per curriculum and subject.
+  Columns: id (PK), curriculum, subject_code (FK), topic_code, topic_index, topic_type, course_outcome, parent_topic_code, parent_topic_id (self-FK), title, sort_order, source_page
 
 exam_syllabus (49 rows)
-  Stores the unit-test / mid-exam syllabus scope (learning outcomes and chapter numbers) per curriculum, subject, and exam type.
-  Columns: id (PK), curriculum (FK), subject_code (FK), exam_type_id (FK -> exam_types.id), syllabus_scope, lo_start, lo_end, chapter_numbers, topics_summary, source_page
+  Unit-test / mid-exam syllabus scope (learning outcomes and chapters) linked to exam_types.
+  Columns: id (PK), curriculum, subject_code (FK), exam_type_id (FK), syllabus_scope, lo_start, lo_end, chapter_numbers, topics_summary, source_page
 
 
---- QUESTION BANK TABLES ---
+2. TIMETABLE
+------------
+faculty_subjects (9 rows)
+  Maps each faculty member to the subjects they teach (shared across both 1st Shift and 2nd Shift).
+  Columns: staff_id (PK, FK), curriculum (PK), subject_code (PK, FK)
 
-question_bank (1953 rows)
-  Unified question bank storing all theory and practical questions linked to curriculums, subjects, and topics.
-  Columns: id (PK), curriculum (FK -> curriculums.curriculum), subject_code (FK -> subjects.subject_code), topic_id (FK -> topics.id), topic_type ('theory'/'practical'), question_kind ('blank'/'mcq'/'3m'/'8m'/'10m'/'practical'), marks, difficulty, question, options_json, answer, enabled, source_table, source_id
-
-question_bank_metadata (1 row)
-  Stores the current question-bank/catalog schema version (version 10).
-  Columns: version (PK)
-
-question_bank_topics (66 rows)
-  Stores source topic bucket codes/labels from the imported question bank.
-  Columns: id (PK), topic
-
-question_bank_topic_map (66 rows)
-  Maps question-bank topic codes to syllabus topic IDs in topics.
-  Columns: bank_topic_code (PK), subject_code (PK), topic_id (FK -> topics.id), mapping_method, mapping_note
-
-question_bank_blanks (502 rows)
-  Stores 1-mark fill-in-the-blank questions and answers.
-  Columns: id (PK), chapter, difficulty, topic, question, answer
-
-question_bank_mcqs (389 rows)
-  Stores 1-mark multiple-choice questions, options (A-D), and answers.
-  Columns: id (PK), chapter, difficulty, topic, question, a, b, c, d, answer
-
-question_bank_threemquestions (413 rows)
-  Stores 3-mark short-answer questions.
-  Columns: id (PK), chapter, difficulty, topic, enabled, question, type
-
-question_bank_eightmquestions (230 rows)
-  Stores 8-mark essay/long-answer questions.
-  Columns: id (PK), chapter, difficulty, topic, enabled, question, type
-
-question_bank_tenmquestions (353 rows)
-  Stores 10-mark long-answer questions.
-  Columns: id (PK), chapter, difficulty, topic, enabled, question, type
-
-question_bank_labpracticals (66 rows)
-  Stores lab practical questions.
-  Columns: id (PK), difficulty, question
-
-
---- CO MARKS ENTRY TABLES ---
-
-co_mid_formats (1 row)
-  Stores the question-to-CO mapping for each mid paper (shared across Shift 1 and Shift 2).
-  Columns: academic_year (PK), semester (PK), subject_code (PK), mid_exam (PK), question_cos_json, updated_at
-
-co_exam_configs (1 row)
-  Stores each recorded mid exam session per academic year, semester, shift, subject, and mid exam.
-  Columns: id (PK), academic_year, semester, shift, subject_code, mid_exam, question_cos_json, updated_at
-
-co_student_marks (1 row)
-  Stores each student's mid-term question marks and assignment marks per exam session (student_name is a legacy unused column).
-  Columns: id (PK), exam_id (FK), pin, student_name, marks_json, updated_at, assignments_json
-
-student_ec_activities (1 row)
-  Stores common extra-curricular activity marks (EC1, EC2) per student PIN, shared across all subjects and mids.
-  Columns: pin (PK), ec1, ec2, updated_at
-
-
---- TIMETABLE TABLES ---
+auto_timetable (84 rows)
+  Auto-generated conflict-free 50-minute weekly schedule per (curriculum, semester, shift), including 3-period labs and 3 randomized non-overlapping Activities periods/week when complete.
+  Columns: curriculum (PK), semester (PK), shift (PK), day (PK), period (PK), subject_code, subject_name, staff_id, staff_name, is_lab
 
 timetable_workspace (0 rows)
-  Stores the timetable setup (subjects, faculty, class timings, cohorts, rooms) as JSON.
+  Legacy workspace JSON snapshot used by TimetableService.
   Columns: id (PK), data, updated_at
 
 timetable_schedules (0 rows)
-  Stores generated/saved timetable schedules and session entries.
+  Legacy saved timetable schedules used by TimetableService.
   Columns: id (PK), term_id, name, status, soft_score, entry_count, sessions, created_at, updated_at, published_at
+
+
+3. QUESTION BANK
+----------------
+question_bank (1953 rows)
+  Unified question bank linked to curriculum, subject, topic_id, and topic_type (theory/lab).
+  Columns: id (PK), curriculum, subject_code, topic_id (FK), topic_type, question_kind, marks, difficulty, question, options_json, answer, enabled, source_table, source_id
+
+question_bank_blanks (502 rows)
+  Source fill-in-the-blank questions.
+  Columns: id (PK), chapter, difficulty, topic, question, answer
+
+question_bank_eightmquestions (230 rows)
+  Source 8-mark essay questions.
+  Columns: id (PK), chapter, topic, difficulty, enabled, question, type
+
+question_bank_labpracticals (66 rows)
+  Source lab practical questions.
+  Columns: id (PK), difficulty, question
+
+question_bank_mcqs (389 rows)
+  Source multiple-choice questions.
+  Columns: id (PK), chapter, difficulty, topic, question, a, b, c, d, answer
+
+question_bank_metadata (1 row)
+  Question bank seed/schema version metadata.
+  Columns: version
+
+question_bank_tenmquestions (353 rows)
+  Source 10-mark questions.
+  Columns: id (PK), chapter, topic, difficulty, enabled, question, type
+
+question_bank_threemquestions (413 rows)
+  Source 3-mark short-answer questions.
+  Columns: id (PK), chapter, topic, difficulty, enabled, question, type
+
+question_bank_topic_map (66 rows)
+  Maps legacy question bank topic codes to official syllabus topic IDs.
+  Columns: bank_topic_code, subject_code, topic_id, mapping_method, mapping_note
+
+question_bank_topics (66 rows)
+  Source topic labels from the original question bank.
+  Columns: id (PK), topic
+
+
+4. CO MARKS ENTRY
+-----------------
+co_mid_formats (1 row)
+  Shared question->CO mapping per mid paper across shifts.
+  Columns: academic_year (PK), semester (PK), subject_code (PK), mid_exam (PK), question_cos_json, updated_at
+
+co_exam_configs (1 row)
+  Recorded mid-paper metadata per year, semester, shift, subject, and mid exam.
+  Columns: id (PK), academic_year, semester, shift, subject_code, mid_exam, question_cos_json, updated_at
+
+co_student_marks (1 row)
+  Per-student mid-paper question marks and syllabus-based assignment marks (A1..AN).
+  Columns: id (PK), exam_id (FK), pin, student_name, marks_json, updated_at, assignments_json
+
+student_ec_activities (1 row)
+  Common extra-curricular activity marks (EC1, EC2) shared across papers per student PIN.
+  Columns: pin (PK), ec1, ec2, updated_at
+
+
+5. SEMESTER MARKS
+-----------------
+semester_results (3 rows)
+  Imported official SBTET AP semester result headers (auto-detects Regular vs Supplementary via SUB.Result = N).
+  Columns: id (PK), curriculum, semester, exam_session, pin, student_name, branch_name, grand_total, gpa, result, source_file, updated_at, exam_type
+
+semester_subject_marks (29 rows)
+  Per-subject marks, grade points, credits, grade, and SUB.Result (P/F/N) for each imported semester result.
+  Columns: result_id (PK, FK), paper_code (PK), external, internal, total, grade_points, credits_earned, grade, sub_result

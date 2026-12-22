@@ -9,6 +9,7 @@ from unittest.mock import patch
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
+    QFrame,
     QPushButton,
     QTextBrowser,
     QTableWidget,
@@ -58,6 +59,14 @@ class TestCMSWindow(unittest.TestCase):
     def test_all_modules_have_pages(self):
         self.assertEqual(len(self.window.pages), 7)
 
+    def test_navigation_is_repositioned_above_the_workspace(self):
+        layout = self.window.centralWidget().layout()
+        self.assertEqual(
+            [layout.itemAt(index).widget().objectName() for index in range(3)],
+            ["Topbar", "ModuleNavigation", "WorkspaceStack"],
+        )
+        self.assertIsNone(self.window.findChild(QFrame, "Sidebar"))
+
     def test_navigation_and_primary_actions_have_icons(self):
         for key, label, _icon_name in MODULES:
             button = self.window.nav_buttons[key]
@@ -75,7 +84,7 @@ class TestCMSWindow(unittest.TestCase):
 
     def test_timetable_keeps_faculty_and_subject_assignments_only(self):
         timetable = self.window.pages["timetable"]
-        self.assertEqual(timetable.tabs.count(), 4)
+        self.assertEqual(timetable.tabs.count(), 3)
         self.assertFalse(hasattr(timetable, "staff_email"))
         self.assertFalse(hasattr(timetable, "subject_periods"))
         self.assertIsInstance(timetable.staff_max, SymbolSpinBox)
@@ -92,7 +101,7 @@ class TestCMSWindow(unittest.TestCase):
         self.assertIn("QComboBox::down-arrow", self.app.styleSheet())
         self.assertEqual(
             timetable.palette().color(timetable.backgroundRole()).name(),
-            "#eef3f8",
+            "#f5f7fb",
         )
 
     def test_question_paper_filters_semesters_subjects_and_chapters(self):
@@ -193,6 +202,42 @@ class TestCMSWindow(unittest.TestCase):
         page.subject.setCurrentIndex(page.subject.findData("CM-505"))
         self.assertEqual(page._selected_language, "Python")
         self.assertIn("LANGUAGE: PYTHON", page.language_badge.text())
+
+    def test_timetable_regenerate_preserves_selection(self):
+        from qt_app import TimetablePage, _restore_combo_data
+
+        page = TimetablePage()
+        target_tuple = next(
+            (page.tt_target.itemData(i) for i in range(page.tt_target.count())
+             if page.tt_target.itemData(i) and page.tt_target.itemData(i)[1] == 5),
+            None,
+        )
+        self.assertIsNotNone(target_tuple)
+        self.assertTrue(_restore_combo_data(page.tt_target, tuple(target_tuple)))
+        selected_text = page.tt_target.currentText()
+        selected_data = page.tt_target.currentData()
+
+        page._reload_tt_targets()
+        self.assertEqual(page.tt_target.currentText(), selected_text)
+        self.assertEqual(page.tt_target.currentData(), selected_data)
+
+        with patch("qt_app.rebuild_and_save_auto_timetable") as mock_rebuild:
+            mock_rebuild.return_value = type("R", (), {"entries": page._schedule_entries, "conflicts": []})()
+            page._regenerate_timetable()
+        self.assertEqual(page.tt_target.currentText(), selected_text)
+        self.assertEqual(page.tt_target.currentData(), selected_data)
+
+        page.refresh()
+        self.assertEqual(page.tt_target.currentText(), selected_text)
+        self.assertEqual(page.tt_target.currentData(), selected_data)
+
+        # Also verify Faculty mode preserves selected faculty
+        page.tt_view_mode.setCurrentText("Faculty")
+        if page.tt_target.count() > 1:
+            page.tt_target.setCurrentIndex(page.tt_target.count() - 1)
+            fac_data = page.tt_target.currentData()
+            page._reload_tt_targets()
+            self.assertEqual(page.tt_target.currentData(), fac_data)
 
 
 if __name__ == "__main__":

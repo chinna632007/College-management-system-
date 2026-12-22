@@ -9,7 +9,7 @@ import html
 import re
 import sys
 import threading
-from datetime import time
+from datetime import date, time
 from pathlib import Path
 
 from PySide6.QtCore import (
@@ -69,7 +69,14 @@ from co_marks import (
     normalize_question_cos,
     parse_mark,
 )
+from attendance import AttendanceStore, MonthlyAttendance, parse_monthly_attendance_file
 from db import check_connection, get_connection, get_db_path, load_env
+from semester_marks import (
+    SemesterMarksStore,
+    StudentSemesterResult,
+    parse_results_folder,
+    parse_results_pdf,
+)
 from timetable.auto_timetable import (
     ACTIVITIES_STAFF_ID as TT_ACT_ID,
     DAYS as TT_DAYS,
@@ -77,8 +84,12 @@ from timetable.auto_timetable import (
     LUNCH_LABEL as TT_LUNCH_LABEL,
     PERIOD_TIMINGS as TT_PERIOD_TIMINGS,
     TimetableEntry,
+    active_sem5_shift,
+    get_third_year_half,
     load_saved_auto_timetable,
     rebuild_and_save_auto_timetable,
+    shifts_for_semester,
+    third_year_half_for_date,
 )
 from question_paper import (
     list_curriculums,
@@ -91,15 +102,15 @@ from question_paper import (
 
 log = logging.getLogger(__name__)
 
-BG = "#EEF3F8"
+BG = "#F5F7FB"
 SURFACE = "#FFFFFF"
-INK = "#1D2B42"
-MUTED = "#66768B"
-LINE = "#D8E1EC"
-NAV = "#142239"
-NAV_MUTED = "#A9B7CC"
-BLUE = "#4263EB"
-BLUE_DARK = "#3152D8"
+INK = "#1D2939"
+MUTED = "#667085"
+LINE = "#E4E7EC"
+NAV = "#101828"
+NAV_MUTED = "#98A2B3"
+BLUE = "#4F46E5"
+BLUE_DARK = "#4338CA"
 GREEN = "#0F9B76"
 RED = "#C74657"
 
@@ -352,6 +363,15 @@ class SymbolComboBox(QComboBox):
         painter.end()
 
 
+def _restore_combo_data(combo: QComboBox, value) -> bool:
+    """Restore combo selection by Python value equality (PySide6 findData fails on new tuple instances)."""
+    for i in range(combo.count()):
+        if combo.itemData(i) == value:
+            combo.setCurrentIndex(i)
+            return True
+    return False
+
+
 def _semester_label(semester: int) -> str:
     suffix = "th" if 10 <= semester % 100 <= 20 else {
         1: "st",
@@ -545,112 +565,124 @@ class DashboardPage(QWidget):
         self.service = service
         self._subject_catalog_count = len(list_master_subjects())
         root = QVBoxLayout(self)
-        root.setContentsMargins(32, 26, 32, 28)
-        root.setSpacing(20)
+        root.setContentsMargins(30, 26, 30, 30)
+        root.setSpacing(18)
 
-        root.addWidget(
-            heading(
-                "Academic workspace",
-                "Manage class schedules, generate C-23 mid-term question papers, and record CO marks from one desktop workspace.",
-            )
+        hero = QFrame()
+        hero.setObjectName("DashboardHero")
+        hero_layout = QVBoxLayout(hero)
+        hero_layout.setContentsMargins(24, 20, 24, 22)
+        hero_layout.setSpacing(7)
+        eyebrow = QLabel("COLLEGE MANAGEMENT SYSTEM  ·  C-23")
+        eyebrow.setObjectName("DashboardEyebrow")
+        title = QLabel("Academic workspace")
+        title.setObjectName("DashboardTitle")
+        subtitle = QLabel(
+            "A clear view of the tools you use to manage schedules, exams, student results, and attendance."
         )
+        subtitle.setObjectName("DashboardSubtitle")
+        subtitle.setWordWrap(True)
+        hero_layout.addWidget(eyebrow)
+        hero_layout.addWidget(title)
+        hero_layout.addWidget(subtitle)
+        root.addWidget(hero)
 
-        primary_row = QHBoxLayout()
-        primary_row.setSpacing(16)
+        primary_grid = QGridLayout()
+        primary_grid.setHorizontalSpacing(16)
+        primary_grid.setVerticalSpacing(16)
 
-        tt_card, tt_box = card(self)
-        tt_top = QHBoxLayout()
-        tt_top.setSpacing(10)
-        tt_top.addWidget(_icon_badge("calendar"))
-        tt_title = QLabel("Timetable studio")
-        tt_title.setObjectName("ModuleTitle")
-        tt_badge = QLabel("READY")
-        tt_badge.setObjectName("StatusPill")
-        tt_top.addWidget(tt_title)
-        tt_top.addStretch()
-        tt_top.addWidget(tt_badge)
-        tt_box.addLayout(tt_top)
-        tt_desc = QLabel(
-            "Manage faculty, assign C-23 subjects, and auto-generate conflict-free weekly timetables for both shifts."
-        )
-        tt_desc.setObjectName("Muted")
-        tt_desc.setWordWrap(True)
-        tt_box.addWidget(tt_desc)
+        def _make_module_card(icon_name: str, title: str, desc: str, metrics_label: QLabel, btn_label: str, route: str) -> QFrame:
+            panel, box = card(self)
+            top = QHBoxLayout()
+            top.setSpacing(10)
+            top.addWidget(_icon_badge(icon_name))
+            title_lbl = QLabel(title)
+            title_lbl.setObjectName("ModuleTitle")
+            badge = QLabel("READY")
+            badge.setObjectName("StatusPill")
+            top.addWidget(title_lbl)
+            top.addStretch()
+            top.addWidget(badge, 0, Qt.AlignVCenter)
+            box.addLayout(top)
+            desc_lbl = QLabel(desc)
+            desc_lbl.setObjectName("Muted")
+            desc_lbl.setWordWrap(True)
+            box.addWidget(desc_lbl)
+            metrics_label.setObjectName("MetricLine")
+            box.addStretch()
+            box.addWidget(metrics_label)
+            btn = make_button(btn_label, True, "arrow-right")
+            btn.clicked.connect(lambda: self.navigate.emit(route))
+            actions = QHBoxLayout()
+            actions.addWidget(btn)
+            actions.addStretch()
+            box.addLayout(actions)
+            return panel
+
         self.tt_metrics = QLabel("")
-        self.tt_metrics.setObjectName("MetricLine")
-        tt_box.addStretch()
-        tt_box.addWidget(self.tt_metrics)
-        tt_btn = make_button("Open Timetable", True, "arrow-right")
-        tt_btn.clicked.connect(lambda: self.navigate.emit("timetable"))
-        tt_actions = QHBoxLayout()
-        tt_actions.addWidget(tt_btn)
-        tt_actions.addStretch()
-        tt_box.addLayout(tt_actions)
-        primary_row.addWidget(tt_card, 1)
+        self.qp_metrics = QLabel(f"{self._subject_catalog_count} DCME subjects indexed  ·  Text & A4 PDF export")
+        self.co_metrics = QLabel("")
+        self.sem_metrics = QLabel("")
+        self.att_metrics = QLabel("")
 
-        qp_card, qp_box = card(self)
-        qp_top = QHBoxLayout()
-        qp_top.setSpacing(10)
-        qp_top.addWidget(_icon_badge("document"))
-        qp_title = QLabel("Exam paper generator")
-        qp_title.setObjectName("ModuleTitle")
-        qp_badge = QLabel("READY")
-        qp_badge.setObjectName("StatusPill")
-        qp_top.addWidget(qp_title)
-        qp_top.addStretch()
-        qp_top.addWidget(qp_badge)
-        qp_box.addLayout(qp_top)
-        qp_desc = QLabel(
-            "Build 40-mark mid-term papers automatically from each exam's syllabus range and course outcomes."
+        primary_grid.addWidget(
+            _make_module_card(
+                "calendar",
+                "Timetable studio",
+                "Manage faculty, assign C-23 subjects, and auto-generate conflict-free weekly timetables for both shifts.",
+                self.tt_metrics,
+                "Open Timetable",
+                "timetable",
+            ),
+            0, 0,
         )
-        qp_desc.setObjectName("Muted")
-        qp_desc.setWordWrap(True)
-        qp_box.addWidget(qp_desc)
-        qp_metrics = QLabel(
-            f"{self._subject_catalog_count} DCME subjects indexed  ·  Text & A4 PDF export"
+        primary_grid.addWidget(
+            _make_module_card(
+                "document",
+                "Exam paper generator",
+                "Build 40-mark mid-term papers automatically from each exam's syllabus range and course outcomes.",
+                self.qp_metrics,
+                "Open Exam Papers",
+                "question_paper",
+            ),
+            0, 1,
         )
-        qp_metrics.setObjectName("MetricLine")
-        qp_box.addStretch()
-        qp_box.addWidget(qp_metrics)
-        qp_btn = make_button("Open Exam Papers", True, "arrow-right")
-        qp_btn.clicked.connect(lambda: self.navigate.emit("question_paper"))
-        qp_actions = QHBoxLayout()
-        qp_actions.addWidget(qp_btn)
-        qp_actions.addStretch()
-        qp_box.addLayout(qp_actions)
-        primary_row.addWidget(qp_card, 1)
-
-        co_card, co_box = card(self)
-        co_top = QHBoxLayout()
-        co_top.setSpacing(10)
-        co_top.addWidget(_icon_badge("target"))
-        co_title = QLabel("CO Marks Entry")
-        co_title.setObjectName("ModuleTitle")
-        co_badge = QLabel("READY")
-        co_badge.setObjectName("StatusPill")
-        co_top.addWidget(co_title)
-        co_top.addStretch()
-        co_top.addWidget(co_badge)
-        co_box.addLayout(co_top)
-        co_desc = QLabel(
-            "Map each mid-term question to a Course Outcome and enter student marks, assignments, and EC1/EC2 by PIN."
+        primary_grid.addWidget(
+            _make_module_card(
+                "target",
+                "CO Marks Entry",
+                "Map each mid-term question to a Course Outcome and enter student marks, assignments, and EC1/EC2 by PIN.",
+                self.co_metrics,
+                "Open CO Marks",
+                "co_entry",
+            ),
+            1, 0,
         )
-        co_desc.setObjectName("Muted")
-        co_desc.setWordWrap(True)
-        co_box.addWidget(co_desc)
-        co_metrics = QLabel("40-mark mid format  ·  Mid 1–3  ·  CSV export")
-        co_metrics.setObjectName("MetricLine")
-        co_box.addStretch()
-        co_box.addWidget(co_metrics)
-        co_btn = make_button("Open CO Marks", True, "arrow-right")
-        co_btn.clicked.connect(lambda: self.navigate.emit("co_entry"))
-        co_actions = QHBoxLayout()
-        co_actions.addWidget(co_btn)
-        co_actions.addStretch()
-        co_box.addLayout(co_actions)
-        primary_row.addWidget(co_card, 1)
-
-        root.addLayout(primary_row)
+        primary_grid.addWidget(
+            _make_module_card(
+                "chart",
+                "Semester marks",
+                "Import official SBTET results PDFs (single file or folder) with Regular / Supplementary auto-detection.",
+                self.sem_metrics,
+                "Open Semester Marks",
+                "semester_marks",
+            ),
+            1, 1,
+        )
+        primary_grid.addWidget(
+            _make_module_card(
+                "calendar-check",
+                "Attendance",
+                "Track monthly present/absent status per curriculum, semester, and shift (handles 3rd-year training rotation).",
+                self.att_metrics,
+                "Open Attendance",
+                "attendance",
+            ),
+            2, 0,
+        )
+        primary_grid.setColumnStretch(0, 1)
+        primary_grid.setColumnStretch(1, 1)
+        root.addLayout(primary_grid)
 
         planned_card, planned_box = card(self, "Planned modules")
         planned_grid = QGridLayout()
@@ -658,8 +690,6 @@ class DashboardPage(QWidget):
         planned_grid.setVerticalSpacing(12)
         planned_modules = [
             ("Admissions", "Track student intake, cohorts, and enrollment records.", "admission"),
-            ("Semester marks", "Enter and verify end-semester assessment grades.", "semester_marks"),
-            ("Attendance", "Log daily period attendance and review student totals.", "attendance"),
         ]
         for i, (name, desc, _key) in enumerate(planned_modules):
             item = QFrame()
@@ -689,17 +719,41 @@ class DashboardPage(QWidget):
     def refresh_summary(self):
         try:
             with closing(get_connection()) as conn:
-                has_staff = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='staff'").fetchone()
-                has_fs = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='faculty_subjects'").fetchone()
-                has_tt = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='auto_timetable'").fetchone()
-                staff_n = conn.execute("SELECT COUNT(*) FROM staff").fetchone()[0] if has_staff else 0
-                fs_n = conn.execute("SELECT COUNT(*) FROM faculty_subjects").fetchone()[0] if has_fs else 0
-                tt_n = conn.execute("SELECT COUNT(*) FROM auto_timetable").fetchone()[0] if has_tt else 0
-            self.tt_metrics.setText(
-                f"{staff_n} faculty  ·  {fs_n} assigned subjects  ·  {tt_n} scheduled periods"
-            )
+                tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                staff_n = conn.execute("SELECT COUNT(*) FROM staff").fetchone()[0] if "staff" in tables else 0
+                fs_n = conn.execute("SELECT COUNT(*) FROM faculty_subjects").fetchone()[0] if "faculty_subjects" in tables else 0
+                tt_n = conn.execute("SELECT COUNT(*) FROM auto_timetable").fetchone()[0] if "auto_timetable" in tables else 0
+                self.tt_metrics.setText(
+                    f"{staff_n} faculty  ·  {fs_n} assigned subjects  ·  {tt_n} scheduled periods"
+                )
+                co_papers = conn.execute("SELECT COUNT(*) FROM co_exam_configs").fetchone()[0] if "co_exam_configs" in tables else 0
+                co_marks_n = conn.execute("SELECT COUNT(*) FROM co_student_marks").fetchone()[0] if "co_student_marks" in tables else 0
+                self.co_metrics.setText(
+                    f"{co_papers} recorded paper(s)  ·  {co_marks_n} student entries  ·  CSV export"
+                )
+                if "semester_results" in tables:
+                    sem_recs = conn.execute("SELECT COUNT(*) FROM semester_results").fetchone()[0]
+                    sem_pins = conn.execute("SELECT COUNT(DISTINCT UPPER(pin)) FROM semester_results").fetchone()[0]
+                    avg_gpa = conn.execute("SELECT AVG(gpa) FROM semester_results WHERE gpa IS NOT NULL").fetchone()[0]
+                    gpa_txt = f"{avg_gpa:.2f} avg GPA" if avg_gpa is not None else "No GPA yet"
+                    self.sem_metrics.setText(
+                        f"{sem_pins} student(s)  ·  {sem_recs} result(s)  ·  {gpa_txt}"
+                    )
+                else:
+                    self.sem_metrics.setText("Import official SBTET PDFs  ·  CSV export")
+                if "attendance_records" in tables:
+                    att_n = conn.execute("SELECT COUNT(*) FROM attendance_records").fetchone()[0]
+                    att_pins = conn.execute("SELECT COUNT(DISTINCT pin) FROM attendance_roster").fetchone()[0] if "attendance_roster" in tables else 0
+                    self.att_metrics.setText(
+                        f"{att_pins} student(s)  ·  {att_n} daily mark(s)  ·  CSV export"
+                    )
+                else:
+                    self.att_metrics.setText("Monthly P/A grid  ·  3rd-year shift rotation")
         except Exception:
             self.tt_metrics.setText("SQLite-backed auto-timetable  ·  Shift 1 & Shift 2")
+            self.co_metrics.setText("40-mark mid format  ·  Mid 1–3  ·  CSV export")
+            self.sem_metrics.setText("Import official SBTET PDFs  ·  CSV export")
+            self.att_metrics.setText("Monthly P/A grid  ·  3rd-year shift rotation")
 
 
 class TimetablePage(QWidget):
@@ -739,7 +793,6 @@ class TimetablePage(QWidget):
         self.staff_tab = QWidget()
         self.assign_tab = QWidget()
         self.schedule_tab = QWidget()
-        self.faculty_tt_tab = QWidget()
         self.tabs.addTab(self.staff_tab, make_icon("user-plus", "#66768B"), "Faculty")
         self.tabs.addTab(
             self.assign_tab,
@@ -751,21 +804,15 @@ class TimetablePage(QWidget):
             make_icon("calendar-check", "#66768B"),
             "Timetable",
         )
-        self.tabs.addTab(
-            self.faculty_tt_tab,
-            make_icon("clock", "#66768B"),
-            "Faculty timetable",
-        )
         self.tabs.currentChanged.connect(self._update_tab_icons)
         self._build_staff()
         self._build_assignments()
         self._build_schedule()
-        self._build_faculty_timetable()
         self._update_tab_icons(self.tabs.currentIndex())
         self.refresh()
 
     def _update_tab_icons(self, active_index: int) -> None:
-        icons = ("user-plus", "book", "calendar-check", "clock")
+        icons = ("user-plus", "book", "calendar-check")
         for index, name in enumerate(icons):
             color = "#3152D8" if index == active_index else "#66768B"
             self.tabs.setTabIcon(index, make_icon(name, color))
@@ -880,59 +927,6 @@ class TimetablePage(QWidget):
         list_box.addWidget(self.staff_table, 1)
         root.addWidget(list_card, 1)
 
-    def _build_faculty_timetable(self):
-        root = QVBoxLayout(self.faculty_tt_tab)
-        root.setContentsMargins(0, 12, 0, 0)
-        root.setSpacing(14)
-
-        alloc_card, alloc_box = card(self)
-        alloc_hdr = QHBoxLayout()
-        alloc_title = QLabel("Faculty weekly timetable")
-        alloc_title.setObjectName("CardTitle")
-        alloc_lbl = QLabel("Select faculty")
-        alloc_lbl.setObjectName("FieldLabel")
-        self.faculty_alloc_picker = SymbolComboBox()
-        self.faculty_alloc_picker.setMinimumWidth(220)
-        self.faculty_alloc_picker.currentIndexChanged.connect(self._render_faculty_alloc)
-        self.faculty_alloc_pill = QLabel("0 periods/wk")
-        self.faculty_alloc_pill.setObjectName("TopbarHint")
-        alloc_hdr.addWidget(alloc_title)
-        alloc_hdr.addSpacing(12)
-        alloc_hdr.addWidget(alloc_lbl)
-        alloc_hdr.addWidget(self.faculty_alloc_picker)
-        alloc_hdr.addStretch()
-        alloc_hdr.addWidget(self.faculty_alloc_pill, 0, Qt.AlignVCenter)
-        alloc_box.addLayout(alloc_hdr)
-
-        self.faculty_alloc_empty = QLabel("No periods scheduled for this faculty member yet. Assign subjects in the 'Subject assignments' tab.")
-        self.faculty_alloc_empty.setObjectName("EmptyHint")
-        self.faculty_alloc_empty.setWordWrap(True)
-        alloc_box.addWidget(self.faculty_alloc_empty)
-
-        fac_headers = ["Day"]
-        for p, timing in TT_PERIOD_TIMINGS:
-            fac_headers.append(f"P{p}\n{timing}")
-            if p == TT_LUNCH_AFTER:
-                fac_headers.append(TT_LUNCH_LABEL)
-
-        self.faculty_alloc_table = QTableWidget(len(TT_DAYS), len(fac_headers))
-        self.faculty_alloc_table.setHorizontalHeaderLabels(fac_headers)
-        self.faculty_alloc_table.verticalHeader().hide()
-        self.faculty_alloc_table.verticalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.faculty_alloc_table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.faculty_alloc_table.horizontalHeader().setMinimumHeight(44)
-        self.faculty_alloc_table.setShowGrid(True)
-        self.faculty_alloc_table.setWordWrap(True)
-        self.faculty_alloc_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.faculty_alloc_table.setSelectionMode(QAbstractItemView.NoSelection)
-        self.faculty_alloc_table.setMinimumHeight(390)
-        a_hdr = self.faculty_alloc_table.horizontalHeader()
-        a_hdr.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        for col in range(1, len(fac_headers)):
-            a_hdr.setSectionResizeMode(col, QHeaderView.Stretch)
-        alloc_box.addWidget(self.faculty_alloc_table, 1)
-        root.addWidget(alloc_card, 1)
-
     def _build_assignments(self):
         root = QVBoxLayout(self.assign_tab)
         root.setContentsMargins(0, 12, 0, 0)
@@ -1032,29 +1026,44 @@ class TimetablePage(QWidget):
         mode_lbl.setObjectName("FieldLabel")
         self.tt_view_mode = SymbolComboBox()
         self.tt_view_mode.addItems(["Semester & Shift", "Faculty"])
-        self.tt_view_mode.setMinimumWidth(155)
+        self.tt_view_mode.setMinimumWidth(145)
+
+        curr_lbl = QLabel("Curriculum")
+        curr_lbl.setObjectName("FieldLabel")
+        self.tt_curriculum = SymbolComboBox()
+        for code, start_year in list_curriculums():
+            self.tt_curriculum.addItem(f"{code} ({start_year})", code)
+        default_tt_curr = self.tt_curriculum.findData("C23")
+        if default_tt_curr >= 0:
+            self.tt_curriculum.setCurrentIndex(default_tt_curr)
+        self.tt_curriculum.setMinimumWidth(120)
 
         target_lbl = QLabel("Select")
         target_lbl.setObjectName("FieldLabel")
         self.tt_target = SymbolComboBox()
-        self.tt_target.setMinimumWidth(260)
+        self.tt_target.setMinimumWidth(220)
+
+        active_s5 = active_sem5_shift()
+        self.tt_half_badge = QLabel(f"Sem 5 active: {active_s5}")
+        self.tt_half_badge.setObjectName("StatusPill")
+        self.tt_half_badge.setToolTip(
+            "Auto-detected from today's date:\n"
+            "• May 15 – Nov 14: Shift 1 in Sem 6 (IT), Shift 2 in Sem 5\n"
+            "• Nov 15 – May 14: Shift 2 in Sem 6 (IT), Shift 1 in Sem 5"
+        )
 
         regen_btn = make_button("Regenerate", icon_name="refresh")
         regen_btn.clicked.connect(self._regenerate_timetable)
 
-        legend_theory = QLabel("Theory · 2p / 1p")
-        legend_theory.setStyleSheet("color:#0C4A6E;background:#F0F9FF;border:1px solid #BAE6FD;border-radius:5px;padding:2px 7px;font-size:7.5pt;font-weight:700;")
-        legend_lab = QLabel("Lab · 3 consecutive periods")
-        legend_lab.setStyleSheet("color:#3152D8;background:#EEF2FF;border:1px solid #C7D2FE;border-radius:5px;padding:2px 7px;font-size:7.5pt;font-weight:700;")
-
         bar.addWidget(mode_lbl)
         bar.addWidget(self.tt_view_mode)
+        bar.addWidget(curr_lbl)
+        bar.addWidget(self.tt_curriculum)
         bar.addWidget(target_lbl)
         bar.addWidget(self.tt_target)
-        bar.addWidget(regen_btn)
+        bar.addWidget(self.tt_half_badge, 0, Qt.AlignVCenter)
         bar.addStretch()
-        bar.addWidget(legend_theory, 0, Qt.AlignVCenter)
-        bar.addWidget(legend_lab, 0, Qt.AlignVCenter)
+        bar.addWidget(regen_btn)
         filter_box.addLayout(bar)
 
         self.tt_conflict_banner = QLabel("")
@@ -1107,6 +1116,7 @@ class TimetablePage(QWidget):
         root.addWidget(grid_card, 1)
 
         self.tt_view_mode.currentIndexChanged.connect(self._reload_tt_targets)
+        self.tt_curriculum.currentIndexChanged.connect(self._reload_tt_targets)
         self.tt_target.currentIndexChanged.connect(self._render_tt_grid)
 
     def _pick_subject_from_row(self, _row: int, _col: int) -> None:
@@ -1148,19 +1158,19 @@ class TimetablePage(QWidget):
         sid = str(self.assign_faculty.currentData() or "")
         max_p = next((r[2] for r in self._staff_rows if r[0] == sid), 6)
         max_week = max_p * len(TT_DAYS)
-        per_shift = 0
+        total_wk = 0
         count = 0
         for c, code in self._draft_checked:
             if c != curr:
                 continue
             count += 1
             is_lab = (c, code) in self._lab_codes
-            per_shift += self._weekly_periods.get((c, code), 3 if is_lab else 4)
-        both = per_shift * 2
+            mult = self._effective_shift_multiplier(c, code)
+            total_wk += self._weekly_periods.get((c, code), 3 if is_lab else 4) * mult
         self.assign_load_pill.setText(
-            f"{count} subject(s) · {per_shift}p/shift × 2 = {both}p/wk (max {max_week}p/wk)"
+            f"{count} subject(s) · {total_wk}p/wk total (max {max_week}p/wk)"
         )
-        if both > max_week:
+        if total_wk > max_week:
             self.assign_load_pill.setObjectName("CoPillWarn")
         elif count > 0:
             self.assign_load_pill.setObjectName("StatusPill")
@@ -1233,13 +1243,10 @@ class TimetablePage(QWidget):
         for sid, name, _max_p, _active in self._staff_rows:
             self.assign_faculty.addItem(f"{name} ({sid})", sid)
         if current_staff:
-            idx = self.assign_faculty.findData(current_staff)
-            if idx >= 0:
-                self.assign_faculty.setCurrentIndex(idx)
+            _restore_combo_data(self.assign_faculty, current_staff)
         self.assign_faculty.blockSignals(False)
 
         self._all_subjects = all_subjects
-        self._reload_faculty_alloc_picker()
         self._reload_semesters()
         self._reload_tt_targets()
         self._refresh_overload_banner()
@@ -1251,7 +1258,8 @@ class TimetablePage(QWidget):
             for (curr, code), pairs in self._assignments.items():
                 if any(p_sid == sid for p_sid, _name in pairs):
                     is_lab = (curr, code) in self._lab_codes
-                    needed += self._weekly_periods.get((curr, code), 3 if is_lab else 4) * 2
+                    mult = self._effective_shift_multiplier(curr, code)
+                    needed += self._weekly_periods.get((curr, code), 3 if is_lab else 4) * mult
             max_week = max_p * len(TT_DAYS)
             if needed > max_week:
                 overloaded.append(f"{name} ({needed}/{max_week}p)")
@@ -1265,19 +1273,6 @@ class TimetablePage(QWidget):
             self.tt_conflict_banner.setVisible(True)
         elif not self._schedule_conflicts:
             self.tt_conflict_banner.setVisible(False)
-
-    def _reload_faculty_alloc_picker(self) -> None:
-        prev = self.faculty_alloc_picker.currentData()
-        self.faculty_alloc_picker.blockSignals(True)
-        self.faculty_alloc_picker.clear()
-        for sid, name, _max_p, _active in self._staff_rows:
-            self.faculty_alloc_picker.addItem(f"{name} ({sid})", sid)
-        if prev is not None:
-            idx = self.faculty_alloc_picker.findData(prev)
-            if idx >= 0:
-                self.faculty_alloc_picker.setCurrentIndex(idx)
-        self.faculty_alloc_picker.blockSignals(False)
-        self._render_faculty_alloc()
 
     def _entry_merge_key(self, entry: TimetableEntry) -> tuple[str, int, str, str, str, bool]:
         return (
@@ -1375,17 +1370,6 @@ class TimetablePage(QWidget):
                         table.setSpan(row, col, 1, run)
                     i += run
 
-    def _render_faculty_alloc(self, *_args) -> None:
-        sid = self.faculty_alloc_picker.currentData()
-        filtered = [e for e in self._schedule_entries if sid and e.staff_id == sid]
-        self.faculty_alloc_empty.setVisible(not filtered)
-        s1 = sum(1 for e in filtered if e.shift == "1st Shift")
-        s2 = sum(1 for e in filtered if e.shift == "2nd Shift")
-        self.faculty_alloc_pill.setText(
-            f"{len(filtered)} period(s)/wk  ·  S1: {s1}  ·  S2: {s2}" if filtered else "0 periods/wk"
-        )
-        self._fill_weekly_grid(self.faculty_alloc_table, filtered, "Faculty")
-
     def _populate_staff_table(self, staff_subjects: dict[str, list[str]]) -> None:
         s1_counts: dict[str, int] = {}
         s2_counts: dict[str, int] = {}
@@ -1408,7 +1392,8 @@ class TimetablePage(QWidget):
             for (curr, code), pairs in self._assignments.items():
                 if any(p_sid == sid for p_sid, _name in pairs):
                     is_lab = (curr, code) in self._lab_codes
-                    needed += self._weekly_periods.get((curr, code), 3 if is_lab else 4) * 2
+                    mult = self._effective_shift_multiplier(curr, code)
+                    needed += self._weekly_periods.get((curr, code), 3 if is_lab else 4) * mult
             max_week = max_p * len(TT_DAYS)
             if needed > max_week:
                 alloc_text = f"{total}/{needed}p (max {max_week})"
@@ -1455,11 +1440,18 @@ class TimetablePage(QWidget):
         if not item:
             return
         sid = item.text()
-        self._reload_faculty_alloc_picker()
-        idx = self.faculty_alloc_picker.findData(sid)
+        self.tt_view_mode.setCurrentText("Faculty")
+        self._reload_tt_targets()
+        idx = self.tt_target.findData(sid)
         if idx >= 0:
-            self.faculty_alloc_picker.setCurrentIndex(idx)
-        self.tabs.setCurrentWidget(self.faculty_tt_tab)
+            self.tt_target.setCurrentIndex(idx)
+        self.tabs.setCurrentWidget(self.schedule_tab)
+
+    def _effective_shift_multiplier(self, curr: str, code: str) -> int:
+        subj = next((s for s in getattr(self, "_all_subjects", ()) if s.curriculum == curr and s.code == code), None)
+        if subj is None:
+            return 2
+        return len(shifts_for_semester(subj.semester))
 
     def _regenerate_timetable(self) -> None:
         try:
@@ -1482,29 +1474,34 @@ class TimetablePage(QWidget):
             self.banner.setText(f"Timetable updated · {len(result.entries)} periods")
         if hasattr(self, "_staff_subjects_map"):
             self._populate_staff_table(self._staff_subjects_map)
-        self._render_faculty_alloc()
         self._reload_tt_targets()
 
     def _reload_tt_targets(self, *_args) -> None:
         mode = self.tt_view_mode.currentText()
+        curr = str(self.tt_curriculum.currentData() or "C23")
+        self.tt_curriculum.setEnabled(mode == "Semester & Shift")
         prev = self.tt_target.currentData()
         self.tt_target.blockSignals(True)
         self.tt_target.clear()
         if mode == "Semester & Shift":
-            sems = sorted({(e.curriculum, e.semester, e.shift) for e in self._schedule_entries})
-            for curr, sem, shift in sems:
-                self.tt_target.addItem(f"{curr} — {_semester_label(sem)} · {shift}", (curr, sem, shift))
+            sem_set = sorted(
+                {s.semester for s in getattr(self, "_all_subjects", ()) if s.curriculum == curr and s.semester != 6}
+                | {e.semester for e in self._schedule_entries if e.curriculum == curr and e.semester != 6}
+            )
+            if not sem_set:
+                sem_set = [1, 3, 4, 5]
+            for sem in sem_set:
+                for shift in shifts_for_semester(sem):
+                    self.tt_target.addItem(f"{_semester_label(sem)} · {shift}", (curr, sem, shift))
         else:
             staff_pairs = sorted(
-                {(e.staff_id, e.staff_name) for e in self._schedule_entries if e.staff_id != TT_ACT_ID},
+                {(sid, name) for sid, name, _max_p, _active in self._staff_rows},
                 key=lambda x: x[1].lower(),
             )
             for sid, name in staff_pairs:
                 self.tt_target.addItem(f"{name} ({sid})", sid)
         if prev is not None:
-            idx = self.tt_target.findData(prev)
-            if idx >= 0:
-                self.tt_target.setCurrentIndex(idx)
+            _restore_combo_data(self.tt_target, prev)
         self.tt_target.blockSignals(False)
         self._render_tt_grid()
 
@@ -1519,7 +1516,7 @@ class TimetablePage(QWidget):
         else:
             filtered = []
 
-        self.tt_empty_hint.setVisible(not self._schedule_entries)
+        self.tt_empty_hint.setVisible(not filtered)
         if mode == "Faculty" and filtered:
             s1 = sum(1 for e in filtered if e.shift == "1st Shift")
             s2 = sum(1 for e in filtered if e.shift == "2nd Shift")
@@ -1545,7 +1542,7 @@ class TimetablePage(QWidget):
         for sem in semesters:
             self.assign_semester.addItem(_semester_label(sem), sem)
         if prev_sem in semesters:
-            self.assign_semester.setCurrentIndex(self.assign_semester.findData(prev_sem))
+            _restore_combo_data(self.assign_semester, prev_sem)
         else:
             self.assign_semester.setCurrentIndex(0)
         self.assign_semester.blockSignals(False)
@@ -1837,13 +1834,15 @@ class QuestionPaperPage(QWidget):
     def _curriculum_changed(self, *_args):
         curriculum_code = str(self.curriculum.currentData() or "")
         semesters = list_exam_semesters(curriculum_code) if curriculum_code else ()
+        prev_sem = self.semester.currentData()
         self.semester.blockSignals(True)
         self.semester.clear()
         if semesters:
             self.semester.addItem("Select a semester…", None)
             for semester in semesters:
                 self.semester.addItem(_semester_label(semester), semester)
-            self.semester.setCurrentIndex(1)
+            if not (prev_sem is not None and _restore_combo_data(self.semester, prev_sem)):
+                self.semester.setCurrentIndex(1)
         else:
             self.semester.addItem("No semesters", None)
         self.semester.blockSignals(False)
@@ -1857,6 +1856,7 @@ class QuestionPaperPage(QWidget):
             for item in self.subject_catalog
             if item.curriculum == curriculum_code and item.semester == semester
         ]
+        prev_subj = self.subject.currentData()
         self.subject.blockSignals(True)
         self.subject.clear()
         if subjects:
@@ -1866,9 +1866,11 @@ class QuestionPaperPage(QWidget):
                     f"{subject.code} — {subject.name}",
                     subject.code,
                 )
+            if not (prev_subj is not None and _restore_combo_data(self.subject, prev_subj)):
+                self.subject.setCurrentIndex(0)
         else:
             self.subject.addItem("No subjects available", None)
-        self.subject.setCurrentIndex(0)
+            self.subject.setCurrentIndex(0)
         self.subject.blockSignals(False)
         self._subject_changed()
 
@@ -1876,6 +1878,7 @@ class QuestionPaperPage(QWidget):
         subject_code = str(self.subject.currentData() or "")
         semester = self.semester.currentData()
         self._selected_language = ""
+        prev_exam = self.exam.currentText()
         self.exam.blockSignals(True)
         self.exam.clear()
         if subject_code:
@@ -1887,7 +1890,10 @@ class QuestionPaperPage(QWidget):
                 self._selected_language = subject.programming_language
             exams = exams_for_subject(subject_code, semester)
             self.exam.addItems(list(exams))
-            self.exam.setCurrentIndex(0)
+            if prev_exam in exams:
+                self.exam.setCurrentText(prev_exam)
+            else:
+                self.exam.setCurrentIndex(0)
         else:
             self.exam.addItem("—")
         self.exam.blockSignals(False)
@@ -2727,11 +2733,13 @@ class COMarksEntryPage(QWidget):
     def _semester_changed(self, *_args):
         sem = self.semester.currentData()
         subjects = [s for s in self.subject_catalog if s.semester == sem]
+        prev_subj = self.subject.currentData()
         self.subject.blockSignals(True)
         self.subject.clear()
         for subj in subjects:
             self.subject.addItem(f"{subj.code} — {subj.name}", subj.code)
-        self.subject.setCurrentIndex(0)
+        if not (prev_subj is not None and _restore_combo_data(self.subject, prev_subj)):
+            self.subject.setCurrentIndex(0)
         self.subject.blockSignals(False)
         self._subject_changed()
 
@@ -3244,6 +3252,889 @@ class COMarksEntryPage(QWidget):
         QMessageBox.information(self, "Export CSV", f"Saved CO marks to:\n{path}")
 
 
+class _SemesterResultDialog(QDialog):
+    """Show a student's full subject-wise semester marks imported from an official PDF."""
+
+    def __init__(self, record: StudentSemesterResult, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Semester marks · {record.pin}")
+        self.setModal(True)
+        self.setMinimumWidth(720)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 22, 24, 20)
+        root.setSpacing(12)
+
+        title = QLabel(f"{record.student_name}  ({record.pin})")
+        title.setObjectName("ModuleTitle")
+        meta = QLabel(
+            f"{record.curriculum}  ·  {_semester_label(record.semester)}  ·  {record.exam_session}  ·  "
+            f"Total: {format_mark(record.grand_total)}  ·  GPA: {record.gpa if record.gpa is not None else '—'}  ·  {record.result}"
+        )
+        meta.setObjectName("MetricLine")
+        meta.setWordWrap(True)
+        root.addWidget(title)
+        root.addWidget(meta)
+
+        table = QTableWidget(len(record.subjects), 8)
+        table.setHorizontalHeaderLabels(
+            ["Paper", "External", "Internal", "Total", "Grade pts", "Credits", "Grade", "Result"]
+        )
+        table.verticalHeader().hide()
+        table.verticalHeader().setDefaultSectionSize(38)
+        table.horizontalHeader().setMinimumHeight(38)
+        table.setShowGrid(True)
+        table.setAlternatingRowColors(True)
+        table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        hdr = table.horizontalHeader()
+        for col in range(8):
+            hdr.setSectionResizeMode(col, QHeaderView.Stretch)
+
+        for row, s in enumerate(record.subjects):
+            vals = (
+                s.paper_code,
+                format_mark(s.external) or s.raw_external or "—",
+                format_mark(s.internal) or s.raw_internal or "—",
+                format_mark(s.total) or s.raw_total or "—",
+                format_mark(s.grade_points) or "—",
+                f"{s.credits_earned:.1f}" if s.credits_earned is not None else "—",
+                s.grade or "—",
+                s.sub_result or "—",
+            )
+            for col, text in enumerate(vals):
+                item = QTableWidgetItem(text)
+                item.setTextAlignment(Qt.AlignCenter)
+                if col in (0, 3, 6, 7):
+                    f = item.font()
+                    f.setBold(True)
+                    item.setFont(f)
+                if col == 7:
+                    if text == "P":
+                        item.setBackground(QColor("#F0FDF4"))
+                        item.setForeground(QColor("#166534"))
+                    elif text == "N":
+                        item.setBackground(QColor("#EEF2FF"))
+                        item.setForeground(QColor("#3152D8"))
+                        item.setToolTip("Previously passed in an earlier exam")
+                    elif text in {"F", "AB", "A"}:
+                        item.setBackground(QColor("#FEF2F2"))
+                        item.setForeground(QColor("#B91C1C"))
+                table.setItem(row, col, item)
+        table.setMinimumHeight(320)
+        root.addWidget(table, 1)
+
+        actions = QHBoxLayout()
+        close_btn = make_button("Close", True, "check")
+        close_btn.clicked.connect(self.accept)
+        actions.addStretch()
+        actions.addWidget(close_btn)
+        root.addLayout(actions)
+
+
+class SemesterMarksPage(QWidget):
+    """Import official SBTET results PDFs (single file or folder) and browse student marks."""
+
+    def __init__(self, store: SemesterMarksStore | None = None, parent=None):
+        super().__init__(parent)
+        self.store = store or SemesterMarksStore()
+        self._all_results: list[StudentSemesterResult] = []
+        self._visible_results: list[StudentSemesterResult] = []
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(32, 24, 32, 24)
+        root.setSpacing(14)
+
+        header_row = QHBoxLayout()
+        header_row.addWidget(
+            heading(
+                "Semester marks",
+                "Import official SBTET results PDFs (single file or entire folder) to automatically extract student names, marks, and GPA.",
+            ),
+            1,
+        )
+        import_pdf_btn = make_button("Import PDF", True, "pdf")
+        import_pdf_btn.clicked.connect(self.import_single_pdf)
+        import_folder_btn = make_button("Import folder", icon_name="export")
+        import_folder_btn.clicked.connect(self.import_folder)
+        header_row.addWidget(import_folder_btn, 0, Qt.AlignTop)
+        header_row.addWidget(import_pdf_btn, 0, Qt.AlignTop)
+        root.addLayout(header_row)
+
+        stats_row = QHBoxLayout()
+        stats_row.setSpacing(12)
+        self.stat_students = QLabel("0")
+        self.stat_passed = QLabel("0")
+        self.stat_avg_gpa = QLabel("—")
+        for caption, value_lbl, icon_name in (
+            ("STUDENTS", self.stat_students, "user-plus"),
+            ("PASSED", self.stat_passed, "check"),
+            ("AVG GPA", self.stat_avg_gpa, "chart"),
+        ):
+            stat_card, stat_box = card(self)
+            stat_box.setContentsMargins(16, 12, 16, 12)
+            row = QHBoxLayout()
+            row.setSpacing(12)
+            row.addWidget(_icon_badge(icon_name))
+            text_col = QVBoxLayout()
+            text_col.setSpacing(2)
+            cap = QLabel(caption)
+            cap.setObjectName("Breadcrumb")
+            value_lbl.setObjectName("ModuleTitle")
+            text_col.addWidget(cap)
+            text_col.addWidget(value_lbl)
+            row.addLayout(text_col, 1)
+            stat_box.addLayout(row)
+            stats_row.addWidget(stat_card, 1)
+        root.addLayout(stats_row)
+
+        list_card, list_box = card(self)
+        hdr_row = QHBoxLayout()
+        hdr_title = QLabel("Imported results")
+        hdr_title.setObjectName("CardTitle")
+        self.count_pill = QLabel("0 student(s)")
+        self.count_pill.setObjectName("TopbarHint")
+        hdr_row.addWidget(hdr_title)
+        hdr_row.addStretch()
+        hdr_row.addWidget(self.count_pill, 0, Qt.AlignVCenter)
+        list_box.addLayout(hdr_row)
+
+        bar = QHBoxLayout()
+        bar.setSpacing(10)
+        self.curriculum_filter = SymbolComboBox()
+        self.curriculum_filter.setMinimumWidth(125)
+        self.sem_filter = SymbolComboBox()
+        self.sem_filter.setMinimumWidth(125)
+        self.type_filter = SymbolComboBox()
+        self.type_filter.addItem("All types", None)
+        self.type_filter.addItem("Regular", "Regular")
+        self.type_filter.addItem("Supplementary", "Supplementary")
+        self.type_filter.setMinimumWidth(125)
+        self.search_input = QLineEdit()
+        self.search_input.setPlaceholderText("Search PIN or student name…")
+        self.search_input.setMinimumWidth(160)
+        self.export_btn = make_button("Export CSV", icon_name="export")
+        self.export_btn.clicked.connect(self.export_csv)
+        self.delete_btn = make_button("Delete selected", icon_name="trash")
+        self.delete_btn.clicked.connect(self.delete_selected)
+        bar.addWidget(self.curriculum_filter)
+        bar.addWidget(self.sem_filter)
+        bar.addWidget(self.type_filter)
+        bar.addWidget(self.search_input, 1)
+        bar.addWidget(self.export_btn)
+        bar.addWidget(self.delete_btn)
+        list_box.addLayout(bar)
+
+        self.empty_hint = QLabel(
+            "No semester results imported yet. Click 'Import PDF' or 'Import folder' above to load official SBTET results."
+        )
+        self.empty_hint.setObjectName("EmptyHint")
+        self.empty_hint.setWordWrap(True)
+        list_box.addWidget(self.empty_hint)
+
+        self.results_table = QTableWidget(0, 9)
+        self.results_table.setHorizontalHeaderLabels(
+            ["PIN", "Student name", "Curriculum", "Semester", "Type", "Total", "GPA", "Result", "Papers"]
+        )
+        self.results_table.verticalHeader().hide()
+        self.results_table.verticalHeader().setDefaultSectionSize(42)
+        self.results_table.horizontalHeader().setMinimumHeight(38)
+        self.results_table.setShowGrid(True)
+        self.results_table.setAlternatingRowColors(True)
+        self.results_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.results_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.results_table.setMinimumHeight(280)
+        hdr = self.results_table.horizontalHeader()
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(1, QHeaderView.Stretch)
+        hdr.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(6, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(7, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(8, QHeaderView.ResizeToContents)
+        self.results_table.cellDoubleClicked.connect(self._open_result_dialog)
+        list_box.addWidget(self.results_table, 1)
+        root.addWidget(list_card, 1)
+
+        self.curriculum_filter.currentIndexChanged.connect(self._render_table)
+        self.sem_filter.currentIndexChanged.connect(self._render_table)
+        self.type_filter.currentIndexChanged.connect(self._render_table)
+        self.search_input.textChanged.connect(self._render_table)
+        self.refresh()
+
+    def refresh(self) -> None:
+        self._all_results = self.store.list_results()
+        prev_curr = self.curriculum_filter.currentData()
+        prev_sem = self.sem_filter.currentData()
+
+        self.curriculum_filter.blockSignals(True)
+        self.curriculum_filter.clear()
+        self.curriculum_filter.addItem("All curriculums", None)
+        currs = sorted({code for code, _year in list_curriculums()} | {r.curriculum for r in self._all_results if r.curriculum})
+        for code in currs:
+            self.curriculum_filter.addItem(code, code)
+        if prev_curr is not None:
+            _restore_combo_data(self.curriculum_filter, prev_curr)
+        self.curriculum_filter.blockSignals(False)
+
+        self.sem_filter.blockSignals(True)
+        self.sem_filter.clear()
+        self.sem_filter.addItem("All semesters", None)
+        for sem in sorted({r.semester for r in self._all_results if r.semester > 0}):
+            self.sem_filter.addItem(_semester_label(sem), sem)
+        if prev_sem is not None:
+            _restore_combo_data(self.sem_filter, prev_sem)
+        self.sem_filter.blockSignals(False)
+
+        self._render_table()
+
+    def _render_table(self, *_args) -> None:
+        curr = self.curriculum_filter.currentData()
+        sem = self.sem_filter.currentData()
+        exam_type = self.type_filter.currentData()
+        query = self.search_input.text().strip().casefold()
+
+        self._visible_results = [
+            r for r in self._all_results
+            if (curr is None or r.curriculum == curr)
+            and (sem is None or r.semester == sem)
+            and (exam_type is None or r.exam_type == exam_type)
+            and (not query or query in r.pin.casefold() or query in r.student_name.casefold())
+        ]
+
+        self.results_table.setRowCount(0)
+        passed = 0
+        gpas: list[float] = []
+        for r in self._visible_results:
+            row = self.results_table.rowCount()
+            self.results_table.insertRow(row)
+            if r.result.upper() == "PASS":
+                passed += 1
+            if r.gpa is not None:
+                gpas.append(r.gpa)
+            vals = (
+                r.pin,
+                r.student_name,
+                r.curriculum or "—",
+                _semester_label(r.semester) if r.semester else "—",
+                r.exam_type or "Regular",
+                format_mark(r.grand_total) or "—",
+                f"{r.gpa:.2f}" if r.gpa is not None else "—",
+                r.result or "—",
+                str(len(r.subjects)),
+            )
+            for col, text in enumerate(vals):
+                item = QTableWidgetItem(text)
+                if col != 1:
+                    item.setTextAlignment(Qt.AlignCenter)
+                if col in (0, 5, 6, 7):
+                    f = item.font()
+                    f.setBold(True)
+                    item.setFont(f)
+                if col == 7:
+                    if text.upper() == "PASS":
+                        item.setBackground(QColor("#F0FDF4"))
+                        item.setForeground(QColor("#166534"))
+                    elif text.upper() == "PROMOTED":
+                        item.setBackground(QColor("#FFF7ED"))
+                        item.setForeground(QColor("#9A3412"))
+                    elif text.upper() == "FAIL":
+                        item.setBackground(QColor("#FEF2F2"))
+                        item.setForeground(QColor("#B91C1C"))
+                self.results_table.setItem(row, col, item)
+
+        unique_students = len({r.pin.casefold() for r in self._visible_results})
+        self.empty_hint.setVisible(not self._all_results)
+        if unique_students != len(self._visible_results):
+            self.count_pill.setText(f"{len(self._visible_results)} record(s) · {unique_students} student(s)")
+        else:
+            self.count_pill.setText(f"{unique_students} student(s)")
+        self.stat_students.setText(str(unique_students))
+        self.stat_passed.setText(str(passed))
+        self.stat_avg_gpa.setText(f"{sum(gpas) / len(gpas):.2f}" if gpas else "—")
+
+    def import_single_pdf(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Import semester results PDF", "", "PDF files (*.pdf)"
+        )
+        if not path:
+            return
+        try:
+            parsed = parse_results_pdf(path)
+        except Exception as exc:
+            QMessageBox.warning(self, "Import failed", f"Could not read PDF:\n{exc}")
+            return
+        if not parsed:
+            QMessageBox.warning(
+                self,
+                "No results found",
+                "Could not detect any student PIN/marks in this PDF. Make sure it is a text-based official SBTET results PDF (not a scanned image).",
+            )
+            return
+        count = self.store.upsert_results(parsed)
+        self.refresh()
+        QMessageBox.information(
+            self,
+            "Import complete",
+            f"Imported {count} student record(s) from:\n{Path(path).name}",
+        )
+
+    def import_folder(self) -> None:
+        folder = QFileDialog.getExistingDirectory(self, "Select folder with results PDFs")
+        if not folder:
+            return
+        parsed, errors = parse_results_folder(folder)
+        if not parsed:
+            detail = "\n".join(errors[:6]) or "No PDF files found in the selected folder."
+            QMessageBox.warning(self, "No results imported", detail)
+            return
+        count = self.store.upsert_results(parsed)
+        self.refresh()
+        msg = f"Imported {count} student record(s) from:\n{folder}"
+        if errors:
+            msg += f"\n\nSkipped {len(errors)} file(s):\n" + "\n".join(errors[:5])
+        QMessageBox.information(self, "Folder import complete", msg)
+
+    def _open_result_dialog(self, row: int, _col: int) -> None:
+        if 0 <= row < len(self._visible_results):
+            _SemesterResultDialog(self._visible_results[row], self).exec()
+
+    def delete_selected(self) -> None:
+        row = self.results_table.currentRow()
+        if row < 0 or row >= len(self._visible_results):
+            return
+        rec = self._visible_results[row]
+        if QMessageBox.question(
+            self,
+            "Delete result",
+            f"Delete imported marks for {rec.student_name} ({rec.pin}) — {rec.exam_session}?",
+        ) != QMessageBox.Yes:
+            return
+        self.store.delete_result(rec.curriculum, rec.semester, rec.exam_session, rec.pin)
+        self.refresh()
+
+    def export_csv(self) -> None:
+        if not self._visible_results:
+            QMessageBox.information(self, "Export CSV", "Import at least one result PDF before exporting.")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export semester marks as CSV", "semester_marks.csv", "CSV files (*.csv)"
+        )
+        if not path:
+            return
+        paper_codes = sorted({s.paper_code for r in self._visible_results for s in r.subjects})
+        header = ["PIN", "Name", "Curriculum", "Semester", "Exam Session"] + paper_codes + ["Grand Total", "GPA", "Result"]
+        with open(path, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(header)
+            for r in self._visible_results:
+                by_code = {s.paper_code: format_mark(s.total) or s.raw_total for s in r.subjects}
+                writer.writerow(
+                    [r.pin, r.student_name, r.curriculum, r.semester, r.exam_session]
+                    + [by_code.get(code, "") for code in paper_codes]
+                    + [format_mark(r.grand_total), f"{r.gpa:.2f}" if r.gpa is not None else "", r.result]
+                )
+        QMessageBox.information(self, "Export CSV", f"Saved semester marks to:\n{path}")
+
+
+_MONTH_NAMES = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+class _MonthPickerDialog(QDialog):
+    """Calendar-style month & year picker dialog."""
+
+    def __init__(self, current_ym: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Select month")
+        self.setModal(True)
+        self.setMinimumWidth(340)
+        parts = current_ym.split("-", 1)
+        self._year = int(parts[0]) if len(parts) == 2 and parts[0].isdigit() else date.today().year
+        self._selected_year = self._year
+        self._selected_month = int(parts[1]) if len(parts) == 2 and parts[1].isdigit() else date.today().month
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 18, 20, 18)
+        root.setSpacing(12)
+
+        nav = QHBoxLayout()
+        prev_btn = make_button("◀")
+        prev_btn.setMaximumWidth(46)
+        prev_btn.clicked.connect(lambda: self._shift_year(-1))
+        self.year_label = QLabel(str(self._year))
+        self.year_label.setAlignment(Qt.AlignCenter)
+        self.year_label.setObjectName("ModuleTitle")
+        next_btn = make_button("▶")
+        next_btn.setMaximumWidth(46)
+        next_btn.clicked.connect(lambda: self._shift_year(1))
+        nav.addWidget(prev_btn)
+        nav.addWidget(self.year_label, 1)
+        nav.addWidget(next_btn)
+        root.addLayout(nav)
+
+        grid = QGridLayout()
+        grid.setSpacing(8)
+        self._month_btns: list[QPushButton] = []
+        for idx, name in enumerate(_MONTH_NAMES, start=1):
+            btn = make_button(name)
+            btn.setMinimumHeight(40)
+            btn.clicked.connect(lambda _checked=False, m=idx: self._pick(m))
+            grid.addWidget(btn, (idx - 1) // 3, (idx - 1) % 3)
+            self._month_btns.append(btn)
+        root.addLayout(grid)
+        self._refresh_highlight()
+
+    def _shift_year(self, delta: int) -> None:
+        self._year += delta
+        self.year_label.setText(str(self._year))
+        self._refresh_highlight()
+
+    def _refresh_highlight(self) -> None:
+        for idx, btn in enumerate(self._month_btns, start=1):
+            is_sel = self._year == self._selected_year and idx == self._selected_month
+            btn.setProperty("primary", is_sel)
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+
+    def _pick(self, month: int) -> None:
+        self._selected_year = self._year
+        self._selected_month = month
+        self.accept()
+
+    def selected_year_month(self) -> str:
+        return f"{self._selected_year:04d}-{self._selected_month:02d}"
+
+
+class AttendancePage(QWidget):
+    """Monthly attendance summary sheet per curriculum, semester, and shift."""
+
+    _SEM_OPTIONS = (1, 3, 4, 5, 6)
+
+    def __init__(self, store: AttendanceStore | None = None, parent=None):
+        super().__init__(parent)
+        self.store = store or AttendanceStore()
+        self._records: list[MonthlyAttendance] = []
+        self._loading = False
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(32, 24, 32, 24)
+        root.setSpacing(14)
+
+        root.addWidget(
+            heading(
+                "Attendance",
+                "Record monthly Present, Absent, Working days, Attended, and Percentage per curriculum, semester, and shift.",
+            )
+        )
+
+        ctx_card, ctx_box = card(self, "Select class & month")
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(6)
+
+        self.curriculum = SymbolComboBox()
+        for code, start_year in list_curriculums():
+            self.curriculum.addItem(f"{code} ({start_year})", code)
+        default_curr = self.curriculum.findData("C23")
+        if default_curr >= 0:
+            self.curriculum.setCurrentIndex(default_curr)
+
+        self.semester = SymbolComboBox()
+        for sem in self._SEM_OPTIONS:
+            self.semester.addItem(_semester_label(sem), sem)
+
+        self.shift = SymbolComboBox()
+        self.shift.addItems(list(SHIFTS))
+
+        self._year_month = date.today().strftime("%Y-%m")
+        self.month_btn = make_button(self._format_month_label(self._year_month), icon_name="calendar")
+        self.month_btn.setMinimumWidth(145)
+        self.month_btn.clicked.connect(self._open_month_picker)
+
+        for col, (label, widget) in enumerate((
+            ("Curriculum", self.curriculum),
+            ("Semester", self.semester),
+            ("Shift", self.shift),
+            ("Month", self.month_btn),
+        )):
+            lbl = QLabel(label)
+            lbl.setObjectName("FieldLabel")
+            grid.addWidget(lbl, 0, col)
+            grid.addWidget(widget, 1, col)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(2, 1)
+        grid.setColumnStretch(3, 1)
+        ctx_box.addLayout(grid)
+
+        self.shift_note = QLabel("")
+        self.shift_note.setObjectName("InfoBanner")
+        self.shift_note.setWordWrap(True)
+        self.shift_note.setVisible(False)
+        ctx_box.addWidget(self.shift_note)
+        root.addWidget(ctx_card)
+
+        sheet_card, sheet_box = card(self)
+        hdr = QHBoxLayout()
+        title = QLabel("Monthly attendance sheet")
+        title.setObjectName("CardTitle")
+        self.summary_pill = QLabel("0 student(s)")
+        self.summary_pill.setObjectName("TopbarHint")
+        hdr.addWidget(title)
+        hdr.addStretch()
+        hdr.addWidget(self.summary_pill, 0, Qt.AlignVCenter)
+        sheet_box.addLayout(hdr)
+
+        bar = QHBoxLayout()
+        bar.setSpacing(10)
+        self.pin_input = QLineEdit()
+        self.pin_input.setPlaceholderText("PIN (e.g. 24010-CM-001)")
+        self.pin_input.setMaximumWidth(180)
+        self.pin_input.returnPressed.connect(self.add_student)
+        self.name_input = QLineEdit()
+        self.name_input.setPlaceholderText("Student name (optional)")
+        self.name_input.setMaximumWidth(210)
+        self.name_input.returnPressed.connect(self.add_student)
+        add_btn = make_button("Add student", True, "plus")
+        add_btn.clicked.connect(self.add_student)
+        load_btn = make_button("Load known PINs", icon_name="refresh")
+        load_btn.clicked.connect(self.load_known_pins)
+        remove_btn = make_button("Remove selected", icon_name="trash")
+        remove_btn.clicked.connect(self.remove_selected)
+        import_btn = make_button("Import Excel / CSV", True, "pdf")
+        import_btn.clicked.connect(self.import_sheet)
+        export_btn = make_button("Export CSV", icon_name="export")
+        export_btn.clicked.connect(self.export_csv)
+        bar.addWidget(self.pin_input)
+        bar.addWidget(self.name_input)
+        bar.addWidget(add_btn)
+        bar.addWidget(load_btn)
+        bar.addWidget(remove_btn)
+        bar.addStretch()
+        bar.addWidget(import_btn)
+        bar.addWidget(export_btn)
+        sheet_box.addLayout(bar)
+
+        self.empty_hint = QLabel(
+            "No attendance records for this month yet. Add a student, click 'Load known PINs', or upload an Excel/CSV sheet."
+        )
+        self.empty_hint.setObjectName("EmptyHint")
+        self.empty_hint.setWordWrap(True)
+        sheet_box.addWidget(self.empty_hint)
+
+        self.att_table = QTableWidget(0, 7)
+        self.att_table.setHorizontalHeaderLabels(
+            ["PIN", "Student name", "Present", "Absent", "Working days", "Attended", "Percentage"]
+        )
+        self.att_table.verticalHeader().hide()
+        self.att_table.verticalHeader().setDefaultSectionSize(42)
+        self.att_table.horizontalHeader().setMinimumHeight(38)
+        self.att_table.setShowGrid(True)
+        self.att_table.setAlternatingRowColors(True)
+        self.att_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.att_table.setMinimumHeight(280)
+        t_hdr = self.att_table.horizontalHeader()
+        t_hdr.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        t_hdr.setSectionResizeMode(1, QHeaderView.Stretch)
+        for col in range(2, 7):
+            t_hdr.setSectionResizeMode(col, QHeaderView.ResizeToContents)
+        self.att_table.cellChanged.connect(self._on_cell_changed)
+        sheet_box.addWidget(self.att_table, 1)
+        root.addWidget(sheet_card, 1)
+
+        self.curriculum.currentIndexChanged.connect(self._load_month)
+        self.semester.currentIndexChanged.connect(self._semester_changed)
+        self.shift.currentIndexChanged.connect(self._load_month)
+        self._semester_changed()
+
+    def _format_month_label(self, ym: str) -> str:
+        y_s, m_s = ym.split("-", 1)
+        return f"{_MONTH_NAMES[int(m_s) - 1]} {y_s}"
+
+    def _open_month_picker(self) -> None:
+        dlg = _MonthPickerDialog(self._year_month, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._year_month = dlg.selected_year_month()
+            self.month_btn.setText(self._format_month_label(self._year_month))
+            self._semester_changed()
+
+    def _active_shift_for_3rd_year(self, sem: int) -> str:
+        y_s, m_s = self._year_month.split("-", 1)
+        half = third_year_half_for_date(date(int(y_s), int(m_s), 15))
+        if sem == 5:
+            return "2nd Shift" if half == "H1" else "1st Shift"
+        return "1st Shift" if half == "H1" else "2nd Shift"
+
+    def _semester_changed(self, *_args) -> None:
+        sem = int(self.semester.currentData() or 1)
+        if sem in (5, 6):
+            active_shift = self._active_shift_for_3rd_year(sem)
+            self.shift.blockSignals(True)
+            self.shift.setCurrentText(active_shift)
+            self.shift.setEnabled(False)
+            self.shift.blockSignals(False)
+            other_shift = "1st Shift" if active_shift == "2nd Shift" else "2nd Shift"
+            role = "on-campus 5th Sem" if sem == 5 else "Industrial Training (6th Sem)"
+            other_role = "Industrial Training (6th Sem)" if sem == 5 else "on-campus 5th Sem"
+            self.shift_note.setText(
+                f"Auto-detected for {self._format_month_label(self._year_month)}: "
+                f"{active_shift} is active for {role} · {other_shift} is in {other_role} "
+                f"(May 15–Nov 14: S1 IT / Nov 15–May 14: S2 IT)."
+            )
+            self.shift_note.setVisible(True)
+        else:
+            self.shift.setEnabled(True)
+            self.shift_note.setVisible(False)
+        self._load_month()
+
+    def _context(self) -> tuple[str, int, str, str] | None:
+        curr = str(self.curriculum.currentData() or "")
+        sem = self.semester.currentData()
+        shift = self.shift.currentText().strip()
+        ym = self._year_month
+        if not (curr and sem and shift and re.match(r"^\d{4}-(0[1-9]|1[0-2])$", ym)):
+            return None
+        return curr, int(sem), shift, ym
+
+    def _load_month(self, *_args) -> None:
+        ctx = self._context()
+        if not ctx:
+            return
+        self._records = self.store.load_monthly(*ctx)
+        self._render_table()
+
+    def _render_table(self) -> None:
+        self._loading = True
+        try:
+            self.att_table.setRowCount(0)
+            for rec in self._records:
+                row = self.att_table.rowCount()
+                self.att_table.insertRow(row)
+
+                pin_item = QTableWidgetItem(rec.pin)
+                pin_item.setFlags(pin_item.flags() & ~Qt.ItemIsEditable)
+                pin_item.setTextAlignment(Qt.AlignCenter)
+                f = pin_item.font()
+                f.setBold(True)
+                pin_item.setFont(f)
+                self.att_table.setItem(row, 0, pin_item)
+
+                name_item = QTableWidgetItem(rec.student_name)
+                self.att_table.setItem(row, 1, name_item)
+
+                for col, val in (
+                    (2, rec.present_days),
+                    (3, rec.absent_days),
+                    (4, rec.working_days),
+                ):
+                    item = QTableWidgetItem(format_mark(val) or "0")
+                    item.setTextAlignment(Qt.AlignCenter)
+                    self.att_table.setItem(row, col, item)
+
+                self._update_row_derived(row, rec)
+        finally:
+            self._loading = False
+        self.empty_hint.setVisible(not self._records)
+        self.summary_pill.setText(
+            f"{len(self._records)} student(s)  ·  {self._format_month_label(self._year_month)}"
+        )
+
+    def _update_row_derived(self, row: int, rec: MonthlyAttendance) -> None:
+        attended_txt = (
+            f"{format_mark(rec.present_days) or '0'} / {format_mark(rec.working_days) or '0'}"
+            if rec.working_days > 0
+            else (format_mark(rec.present_days) or "0")
+        )
+        att_item = QTableWidgetItem(attended_txt)
+        att_item.setFlags(att_item.flags() & ~Qt.ItemIsEditable)
+        att_item.setTextAlignment(Qt.AlignCenter)
+        att_item.setBackground(QColor("#EFF6FF"))
+        att_item.setForeground(QColor("#1E3A8A"))
+        af = att_item.font()
+        af.setBold(True)
+        att_item.setFont(af)
+        self.att_table.setItem(row, 5, att_item)
+
+        pct = rec.percentage
+        pct_item = QTableWidgetItem(f"{pct:.1f}%" if pct is not None else "—")
+        pct_item.setFlags(pct_item.flags() & ~Qt.ItemIsEditable)
+        pct_item.setTextAlignment(Qt.AlignCenter)
+        pf = pct_item.font()
+        pf.setBold(True)
+        pct_item.setFont(pf)
+        if pct is None:
+            pct_item.setForeground(QColor("#64748B"))
+        elif pct >= 75:
+            pct_item.setBackground(QColor("#F0FDF4"))
+            pct_item.setForeground(QColor("#166534"))
+        elif pct >= 65:
+            pct_item.setBackground(QColor("#FFF7ED"))
+            pct_item.setForeground(QColor("#9A3412"))
+        else:
+            pct_item.setBackground(QColor("#FEF2F2"))
+            pct_item.setForeground(QColor("#B91C1C"))
+        self.att_table.setItem(row, 6, pct_item)
+
+    def _on_cell_changed(self, row: int, col: int) -> None:
+        if self._loading or not (0 <= row < len(self._records)) or col not in (1, 2, 3, 4):
+            return
+        ctx = self._context()
+        if not ctx:
+            return
+        prev = self._records[row]
+        item = self.att_table.item(row, col)
+        if item is None:
+            return
+        text = item.text().strip()
+
+        name = prev.student_name
+        p_val, a_val, w_val = prev.present_days, prev.absent_days, prev.working_days
+        if col == 1:
+            name = text
+        else:
+            try:
+                num = float(text) if text else 0.0
+                if num < 0:
+                    raise ValueError("Value cannot be negative.")
+            except ValueError as exc:
+                QMessageBox.warning(self, "Invalid attendance value", str(exc))
+                self._loading = True
+                try:
+                    revert = {2: p_val, 3: a_val, 4: w_val}[col]
+                    item.setText(format_mark(revert) or "0")
+                finally:
+                    self._loading = False
+                return
+            if col == 2:
+                p_val = num
+            elif col == 3:
+                a_val = num
+            elif col == 4:
+                w_val = num
+
+        updated = MonthlyAttendance(
+            pin=prev.pin,
+            student_name=name,
+            working_days=w_val,
+            present_days=p_val,
+            absent_days=a_val,
+        )
+        self._records[row] = updated
+        self.store.upsert_monthly(*ctx, updated)
+        self._loading = True
+        try:
+            self._update_row_derived(row, updated)
+        finally:
+            self._loading = False
+
+    def import_sheet(self) -> None:
+        ctx = self._context()
+        if not ctx:
+            return
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Import attendance Excel or CSV",
+            "",
+            "Spreadsheets (*.xlsx *.csv);;Excel files (*.xlsx);;CSV files (*.csv)",
+        )
+        if not path:
+            return
+        try:
+            records = parse_monthly_attendance_file(path)
+        except Exception as exc:
+            QMessageBox.warning(self, "Import failed", f"Could not read file:\n{exc}")
+            return
+        if not records:
+            QMessageBox.warning(
+                self,
+                "No attendance found",
+                "Expected columns: PIN, Student name (optional), Present, Absent, Working days (or daily 1–31 P/A columns).",
+            )
+            return
+        count = self.store.import_monthly(*ctx, records)
+        self._load_month()
+        QMessageBox.information(
+            self,
+            "Import complete",
+            f"Imported attendance for {count} student(s) into {self._format_month_label(ctx[3])}.",
+        )
+
+    def add_student(self) -> None:
+        ctx = self._context()
+        if not ctx:
+            return
+        pin = self.pin_input.text().strip().upper()
+        if not pin:
+            QMessageBox.warning(self, "Attendance", "Enter a student PIN.")
+            return
+        name = self.name_input.text().strip() or self.store.lookup_student_name(pin)
+        self.store.upsert_monthly(
+            *ctx,
+            MonthlyAttendance(pin=pin, student_name=name, working_days=0, present_days=0, absent_days=0),
+        )
+        self.pin_input.clear()
+        self.name_input.clear()
+        self._load_month()
+
+    def load_known_pins(self) -> None:
+        ctx = self._context()
+        if not ctx:
+            return
+        students = self.store.known_students(ctx[0])
+        if not students:
+            QMessageBox.information(
+                self, "Load known PINs", "No existing PINs found in Semester marks or CO Marks yet."
+            )
+            return
+        existing = {r.pin.upper() for r in self._records}
+        for pin, name in students:
+            if pin.upper() not in existing:
+                self.store.upsert_monthly(
+                    *ctx,
+                    MonthlyAttendance(pin=pin, student_name=name, working_days=0, present_days=0, absent_days=0),
+                )
+        self._load_month()
+
+    def remove_selected(self) -> None:
+        row = self.att_table.currentRow()
+        ctx = self._context()
+        if not ctx or not (0 <= row < len(self._records)):
+            return
+        pin = self._records[row].pin
+        self.store.remove_monthly(*ctx, pin)
+        self._load_month()
+
+    def export_csv(self) -> None:
+        ctx = self._context()
+        if not ctx or not self._records:
+            QMessageBox.information(self, "Export CSV", "Add at least one student before exporting.")
+            return
+        curr, sem, shift, ym = ctx
+        default_name = f"attendance_{curr}_sem{sem}_{shift.replace(' ', '_')}_{ym}.csv"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export attendance as CSV", default_name, "CSV files (*.csv)"
+        )
+        if not path:
+            return
+        header = ["PIN", "Student name", "Present", "Absent", "Working days", "Attended", "Percentage"]
+        with open(path, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(header)
+            for rec in self._records:
+                pct = rec.percentage
+                writer.writerow([
+                    rec.pin,
+                    rec.student_name,
+                    format_mark(rec.present_days) or "0",
+                    format_mark(rec.absent_days) or "0",
+                    format_mark(rec.working_days) or "0",
+                    f"{format_mark(rec.present_days) or '0'} / {format_mark(rec.working_days) or '0'}",
+                    f"{pct:.1f}%" if pct is not None else "",
+                ])
+        QMessageBox.information(self, "Export CSV", f"Saved attendance to:\n{path}")
+
 class PlaceholderPage(QWidget):
     _DESCRIPTIONS = {
         "admission": (
@@ -3302,40 +4193,56 @@ class CMSWindow(QMainWindow):
 
     def _build_shell(self):
         central = QWidget()
-        layout = QHBoxLayout(central)
+        layout = QVBoxLayout(central)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         self.setCentralWidget(central)
 
-        self.sidebar = QFrame()
-        self.sidebar.setObjectName("Sidebar")
-        self.sidebar.setFixedWidth(236)
-        side = QVBoxLayout(self.sidebar)
-        side.setContentsMargins(16, 22, 16, 18)
-        side.setSpacing(6)
+        topbar = QFrame()
+        topbar.setObjectName("Topbar")
+        top_layout = QHBoxLayout(topbar)
+        top_layout.setContentsMargins(28, 14, 28, 14)
+        top_layout.setSpacing(18)
 
         brand = QHBoxLayout()
-        brand.setSpacing(10)
+        brand.setSpacing(12)
         mark = QLabel("C")
         mark.setObjectName("BrandMark")
         mark.setAlignment(Qt.AlignCenter)
         brand.addWidget(mark)
         brand_text = QVBoxLayout()
-        brand_text.setSpacing(1)
+        brand_text.setSpacing(2)
         name = QLabel("CAMPUS")
         name.setObjectName("BrandName")
-        caption = QLabel("CMS DESKTOP")
+        caption = QLabel("COLLEGE MANAGEMENT")
         caption.setObjectName("BrandCaption")
         brand_text.addWidget(name)
         brand_text.addWidget(caption)
         brand.addLayout(brand_text)
-        brand.addStretch()
-        side.addLayout(brand)
-        side.addSpacing(24)
+        top_layout.addLayout(brand)
+        top_layout.addSpacing(24)
 
-        section = QLabel("MODULES")
-        section.setObjectName("NavSection")
-        side.addWidget(section)
+        self.breadcrumb = QLabel("CAMPUS  /  OVERVIEW")
+        self.breadcrumb.setObjectName("Breadcrumb")
+        top_layout.addWidget(self.breadcrumb)
+        top_layout.addStretch()
+
+        self.clock_label = QLabel("DCME · C-23")
+        self.clock_label.setObjectName("TopbarHint")
+        top_layout.addWidget(self.clock_label)
+        self.db_status = QLabel("SQLite · Checking…")
+        self.db_status.setObjectName("DbStatus")
+        self.db_status.setAlignment(Qt.AlignCenter)
+        self.db_status.setMinimumWidth(150)
+        self.db_status.setMaximumWidth(230)
+        top_layout.addWidget(self.db_status)
+        layout.addWidget(topbar)
+
+        navigation = QFrame()
+        navigation.setObjectName("ModuleNavigation")
+        nav_layout = QHBoxLayout(navigation)
+        nav_layout.setContentsMargins(22, 8, 22, 8)
+        nav_layout.setSpacing(6)
         self.nav_buttons = {}
         self.nav_icon_names = {}
         for key, label, icon_name in MODULES:
@@ -3345,44 +4252,19 @@ class CMSWindow(QMainWindow):
             btn.setToolTip(label)
             btn.setIcon(make_icon(icon_name, NAV_MUTED))
             btn.setIconSize(QSize(18, 18))
-            btn.setMinimumHeight(40)
+            btn.setMinimumHeight(42)
+            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             btn.setCheckable(True)
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda checked=False, k=key: self.navigate(k))
-            side.addWidget(btn)
+            nav_layout.addWidget(btn, 1)
             self.nav_buttons[key] = btn
             self.nav_icon_names[key] = icon_name
 
-        side.addStretch()
-        db_caption = QLabel("DATABASE")
-        db_caption.setObjectName("NavSection")
-        side.addWidget(db_caption)
-        self.db_status = QLabel("SQLite · Checking…")
-        self.db_status.setObjectName("DbStatus")
-        self.db_status.setWordWrap(True)
-        side.addWidget(self.db_status)
-        layout.addWidget(self.sidebar)
-
-        right = QWidget()
-        right.setObjectName("MainArea")
-        right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.setSpacing(0)
-        topbar = QFrame()
-        topbar.setObjectName("Topbar")
-        top_layout = QHBoxLayout(topbar)
-        top_layout.setContentsMargins(32, 13, 32, 13)
-        self.breadcrumb = QLabel("CAMPUS  /  OVERVIEW")
-        self.breadcrumb.setObjectName("Breadcrumb")
-        top_layout.addWidget(self.breadcrumb)
-        top_layout.addStretch()
-        self.clock_label = QLabel("DCME · C-23")
-        self.clock_label.setObjectName("TopbarHint")
-        top_layout.addWidget(self.clock_label)
-        right_layout.addWidget(topbar)
+        layout.addWidget(navigation)
         self.stack = QStackedWidget()
-        right_layout.addWidget(self.stack, 1)
-        layout.addWidget(right, 1)
+        self.stack.setObjectName("WorkspaceStack")
+        layout.addWidget(self.stack, 1)
 
     def _build_pages(self):
         self.pages = {}
@@ -3392,8 +4274,11 @@ class CMSWindow(QMainWindow):
         self.pages["timetable"] = TimetablePage(self.service)
         self.pages["question_paper"] = QuestionPaperPage()
         self.pages["co_entry"] = COMarksEntryPage()
+        self.pages["semester_marks"] = SemesterMarksPage()
+        self.pages["attendance"] = AttendancePage()
         for key, _, _ in MODULES[4:]:
-            self.pages[key] = PlaceholderPage(key)
+            if key not in self.pages:
+                self.pages[key] = PlaceholderPage(key)
         for page in self.pages.values():
             page.setObjectName("PageSurface")
             page.setAutoFillBackground(True)
@@ -3466,34 +4351,37 @@ def apply_theme(app: QApplication):
         * { font-family: "Segoe UI"; }
         QWidget { color: #182436; font-size: 10pt; }
         QMainWindow, #MainArea, QWidget#PageSurface, QScrollArea#PageScrollArea,
-        QScrollArea#PageScrollArea > QWidget > QWidget { background: #EEF3F8; }
-        QScrollArea { border: 0; background: #EEF3F8; }
-        QScrollArea::viewport { background: #EEF3F8; border: 0; }
-        #Sidebar { background: #142239; border-right: 1px solid #22344D; }
-        #BrandMark { background: #3152D8; color: #FFFFFF; border-radius: 10px; font-size: 16pt; font-weight: 800; min-width: 38px; max-width: 38px; min-height: 38px; max-height: 38px; }
-        #BrandName { color: #F8FAFC; font-size: 11pt; font-weight: 800; letter-spacing: 1px; }
-        #BrandCaption { color: #94A3B8; font-size: 7pt; font-weight: 700; letter-spacing: 1px; }
-        #NavSection { color: #7E91AA; font-size: 7.5pt; font-weight: 800; letter-spacing: 1.2px; padding: 6px 10px 4px; }
-        QPushButton#NavButton { color: #C2CDDA; background: transparent; border: 1px solid transparent; text-align: left; border-radius: 8px; padding: 9px 12px; font-size: 9.5pt; font-weight: 600; }
-        QPushButton#NavButton:hover { color: #FFFFFF; background: #1E314D; }
-        QPushButton#NavButton:checked { color: #FFFFFF; background: #263E63; border: 1px solid #35527E; border-left: 3px solid #6085FF; padding-left: 10px; font-weight: 700; }
-        #DbStatus { color: #CBD5E1; background: #1B2C44; border: 1px solid #2B3F5C; border-radius: 8px; padding: 10px 12px; font-size: 8pt; }
-        #DbStatus[connected="true"] { color: #6EE7B7; }
-        #Topbar { background: #FFFFFF; border-bottom: 1.5px solid #BFCEDA; }
-        #Breadcrumb { color: #5B6B82; font-size: 8pt; font-weight: 800; letter-spacing: 1.1px; }
-        #TopbarHint { color: #334155; background: #F1F5F9; border: 1px solid #BFCEDA; border-radius: 6px; padding: 3px 9px; font-size: 7.5pt; font-weight: 700; letter-spacing: 0.6px; }
-        #PageTitle { color: #182436; font-size: 21pt; font-weight: 800; letter-spacing: -0.4px; }
-        #PageSubtitle, #Muted { color: #5B6B82; font-size: 9.5pt; }
-        #SectionTitle { color: #182436; font-size: 11.5pt; font-weight: 750; }
-        QFrame#Card { background: #FFFFFF; border: 1.5px solid #B8C7D9; border-bottom: 2px solid #A4B6CC; border-radius: 12px; }
+        QScrollArea#PageScrollArea > QWidget > QWidget { background: #F5F7FB; }
+        QScrollArea { border: 0; background: #F5F7FB; }
+        QScrollArea::viewport { background: #F5F7FB; border: 0; }
+        #BrandMark { background: #4F46E5; color: #FFFFFF; border-radius: 10px; font-size: 16pt; font-weight: 800; min-width: 38px; max-width: 38px; min-height: 38px; max-height: 38px; }
+        #BrandName { color: #1D2939; font-size: 12pt; font-weight: 800; letter-spacing: 1px; }
+        #BrandCaption { color: #667085; font-size: 7pt; font-weight: 700; letter-spacing: 0.8px; }
+        #Topbar { background: #FFFFFF; border-bottom: 1px solid #E4E7EC; }
+        #Breadcrumb { color: #344054; font-size: 10pt; font-weight: 750; letter-spacing: 0.2px; padding-left: 22px; border-left: 1px solid #E4E7EC; }
+        #TopbarHint { color: #475467; background: #F9FAFB; border: 1px solid #E4E7EC; border-radius: 8px; padding: 6px 10px; font-size: 8pt; font-weight: 700; letter-spacing: 0.3px; }
+        #DbStatus { color: #475467; background: #F9FAFB; border: 1px solid #E4E7EC; border-radius: 8px; padding: 6px 10px; font-size: 8pt; font-weight: 650; }
+        #DbStatus[connected="true"] { color: #067647; background: #ECFDF3; border-color: #ABEFC6; }
+        #ModuleNavigation { background: #1D2939; border-bottom: 1px solid #344054; }
+        QPushButton#NavButton { color: #D0D5DD; background: transparent; border: 1px solid transparent; text-align: center; border-radius: 8px; padding: 9px 10px; font-size: 9pt; font-weight: 600; }
+        QPushButton#NavButton:hover { color: #FFFFFF; background: #344054; }
+        QPushButton#NavButton:checked { color: #FFFFFF; background: #4F46E5; border: 1px solid #6366F1; font-weight: 700; }
+        #PageTitle { color: #182436; font-size: 21pt; font-weight: 750; letter-spacing: -0.4px; }
+        #PageSubtitle, #Muted { color: #667085; font-size: 9.5pt; }
+        #SectionTitle { color: #182436; font-size: 11.5pt; font-weight: 700; }
+        QFrame#DashboardHero { background: #1D2939; border: 1px solid #344054; border-radius: 16px; }
+        #DashboardEyebrow { color: #A5B4FC; font-size: 8pt; font-weight: 800; letter-spacing: 1px; }
+        #DashboardTitle { color: #FFFFFF; font-size: 23pt; font-weight: 750; letter-spacing: -0.5px; }
+        #DashboardSubtitle { color: #D0D5DD; font-size: 10pt; }
+        QFrame#Card { background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 14px; }
         #CardTitle { color: #1E293B; font-size: 11pt; font-weight: 750; }
         #DialogPanel { background: #F8FAFC; border: 1.5px solid #C3D0E0; border-radius: 10px; }
         #DialogSection { color: #1E293B; background: #E6EDF5; border: 1px solid #C3D0E0; border-radius: 6px; padding: 5px 10px; font-size: 9pt; font-weight: 750; }
         #CoPillWarn { color: #9A3412; background: #FFEDD5; border: 1px solid #F59E0B; border-radius: 6px; padding: 3px 8px; font-size: 7.5pt; font-weight: 800; letter-spacing: 0.6px; }
         #WarnBanner { color: #9A3412; background: #FFF7ED; border: 1.5px solid #FDBA74; border-radius: 8px; padding: 9px 13px; font-size: 9pt; font-weight: 600; }
-        #IconBadge { background: #EEF2FF; border: 1px solid #C7D4F8; border-radius: 9px; min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px; }
+        #IconBadge { background: #EEF2FF; border: 1px solid #E0E7FF; border-radius: 9px; min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px; }
         #ModuleTitle { color: #182436; font-size: 13pt; font-weight: 800; }
-        #MetricLine { color: #334155; background: #F8FAFC; border: 1px solid #C3D0E0; border-radius: 8px; padding: 8px 12px; font-size: 9pt; font-weight: 600; }
+        #MetricLine { color: #475467; background: #F9FAFB; border: 1px solid #EAECF0; border-radius: 8px; padding: 8px 12px; font-size: 9pt; font-weight: 600; }
         #StatusPill { color: #0E7C6B; background: #E3F5F1; border: 1px solid #8FD1C4; border-radius: 6px; padding: 3px 8px; font-size: 7.5pt; font-weight: 800; letter-spacing: 0.6px; }
         #PlannedItem { background: #F8FAFC; border: 1px solid #C3D0E0; border-radius: 9px; }
         #PlannedTitle { color: #1E293B; font-size: 10pt; font-weight: 700; }
@@ -3501,7 +4389,7 @@ def apply_theme(app: QApplication):
         #InfoBanner { color: #0E6255; background: #E6F6F2; border: 1.5px solid #9AD6CA; border-radius: 8px; padding: 9px 13px; font-size: 9pt; font-weight: 600; }
         #EmptyHint { color: #5B6B82; background: #F8FAFC; border: 1.5px dashed #B0C1D4; border-radius: 8px; padding: 10px 12px; font-size: 9pt; }
         #FieldLabel { color: #334155; font-size: 8.5pt; font-weight: 700; }
-        QLineEdit, QComboBox, QSpinBox, QPlainTextEdit { background: #FFFFFF; color: #182436; border: 1.5px solid #B6C5D7; border-radius: 8px; padding: 7px 10px; selection-background-color: #DBE4FF; selection-color: #1E3A8A; min-height: 20px; }
+        QLineEdit, QComboBox, QSpinBox, QPlainTextEdit { background: #FFFFFF; color: #182436; border: 1px solid #D0D5DD; border-radius: 8px; padding: 7px 10px; selection-background-color: #E0E7FF; selection-color: #1E3A8A; min-height: 20px; }
         QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QPlainTextEdit:hover { border-color: #8EA5BC; }
         QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus { border: 1px solid #3152D8; background: #FFFFFF; }
         QTableWidget#AddedTopics { background: #FFFFFF; color: #182436; border: 1.5px solid #AEBFD3; border-radius: 8px; outline: 0; }
@@ -3534,13 +4422,13 @@ def apply_theme(app: QApplication):
         QTabBar::tab:selected { color: #3152D8; background: #FFFFFF; border: 1px solid #C9D5E2; }
         QTableWidget#MarksTable { border: 1.5px solid #AEBFD3; }
         QTableWidget#MarksTable::item { padding: 4px 5px; border-bottom: 1px solid #CFD9E6; border-right: 1px solid #DCE4EE; }
-        QTableWidget { background: #FFFFFF; alternate-background-color: #F4F7FB; color: #182436; border: 1.5px solid #AEBFD3; border-radius: 8px; gridline-color: #CBD6E4; selection-background-color: #D7E5FF; selection-color: #142239; outline: 0; }
-        QTableWidget::item { min-height: 34px; padding: 6px 10px; border-bottom: 1px solid #CFD9E6; }
+        QTableWidget { background: #FFFFFF; alternate-background-color: #F9FAFB; color: #182436; border: 1px solid #E4E7EC; border-radius: 8px; gridline-color: #EAECF0; selection-background-color: #E0E7FF; selection-color: #142239; outline: 0; }
+        QTableWidget::item { min-height: 34px; padding: 6px 10px; border-bottom: 1px solid #EAECF0; }
         QTableWidget::item:hover { background: #E9F0FF; }
         QTableWidget::item:selected { background: #D7E5FF; color: #142239; }
         QTableCornerButton::section { background: #E7EEF6; border: 0; border-right: 1px solid #C6D3E2; border-bottom: 2px solid #8FA4BE; }
         QHeaderView { background: #E7EEF6; border: 0; }
-        QHeaderView::section { color: #142239; background: #E7EEF6; border: 0; border-right: 1px solid #C6D3E2; border-bottom: 2px solid #8FA4BE; padding: 8px 6px; font-size: 9pt; font-weight: 750; }
+        QHeaderView::section { color: #344054; background: #F9FAFB; border: 0; border-right: 1px solid #EAECF0; border-bottom: 1px solid #E4E7EC; padding: 9px 6px; font-size: 9pt; font-weight: 700; }
         QHeaderView::section:last { border-right: 0; }
         QScrollBar:vertical { background: #EEF3F8; width: 10px; margin: 2px; border-radius: 5px; }
         QScrollBar::handle:vertical { background: #BDCAD8; min-height: 28px; border-radius: 5px; }
