@@ -115,6 +115,7 @@ class TestCMSWindow(unittest.TestCase):
         ):
             self.assertIsInstance(combo, SymbolComboBox)
         self.assertIn("QComboBox::down-arrow", self.app.styleSheet())
+        self.assertIn("#28745e", self.app.styleSheet())
         self.assertEqual(
             timetable.palette().color(timetable.backgroundRole()).name(),
             "#f7f8f4",
