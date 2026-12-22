@@ -61,11 +61,13 @@ class TestCMSWindow(unittest.TestCase):
 
     def test_navigation_is_repositioned_above_the_workspace(self):
         layout = self.window.centralWidget().layout()
+        self.assertEqual(layout.itemAt(0).widget().objectName(), "Sidebar")
+        right_layout = layout.itemAt(1).widget().layout()
         self.assertEqual(
-            [layout.itemAt(index).widget().objectName() for index in range(3)],
-            ["Topbar", "ModuleNavigation", "WorkspaceStack"],
+            [right_layout.itemAt(index).widget().objectName() for index in range(2)],
+            ["Topbar", "WorkspaceStack"],
         )
-        self.assertIsNone(self.window.findChild(QFrame, "Sidebar"))
+        self.assertIsNotNone(self.window.findChild(QFrame, "Sidebar"))
 
     def test_navigation_and_primary_actions_have_icons(self):
         for key, label, _icon_name in MODULES:
@@ -101,7 +103,7 @@ class TestCMSWindow(unittest.TestCase):
         self.assertIn("QComboBox::down-arrow", self.app.styleSheet())
         self.assertEqual(
             timetable.palette().color(timetable.backgroundRole()).name(),
-            "#f5f7fb",
+            "#f6f8fc",
         )
 
     def test_question_paper_filters_semesters_subjects_and_chapters(self):
@@ -168,7 +170,7 @@ class TestCMSWindow(unittest.TestCase):
         page._generated(sample_paper)
         self.assertEqual(page._paper_text, sample_paper)
         self.assertIn("SECTION A (16 MARKS)", page.preview.toPlainText())
-        self.assertIn("#3152d8", page.preview.toHtml())
+        self.assertIn("#2563eb", page.preview.toHtml())
         with tempfile.TemporaryDirectory() as directory:
             export_path = os.path.join(directory, "paper.txt")
             with (
