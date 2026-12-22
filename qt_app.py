@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import csv
 import logging
 import html
@@ -69,6 +70,16 @@ from co_marks import (
     parse_mark,
 )
 from db import check_connection, get_connection, get_db_path, load_env
+from timetable.auto_timetable import (
+    ACTIVITIES_STAFF_ID as TT_ACT_ID,
+    DAYS as TT_DAYS,
+    LUNCH_AFTER_PERIOD as TT_LUNCH_AFTER,
+    LUNCH_LABEL as TT_LUNCH_LABEL,
+    PERIOD_TIMINGS as TT_PERIOD_TIMINGS,
+    TimetableEntry,
+    load_saved_auto_timetable,
+    rebuild_and_save_auto_timetable,
+)
 from question_paper import (
     list_curriculums,
     list_exam_semesters,
@@ -356,7 +367,7 @@ def _question_paper_html(paper: str, print_layout: bool = False) -> str:
             <html><body class="empty-state">
                 <div class="empty">
                     <div class="empty-title">No paper generated yet</div>
-                    <div class="empty-sub">Choose a course, subject and chapters on the left, then click Generate question paper.</div>
+                    <div class="empty-sub">Select curriculum, semester, subject and exam above, then click Generate question paper.</div>
                 </div>
             </body></html>
         """
@@ -560,7 +571,7 @@ class DashboardPage(QWidget):
         tt_top.addWidget(tt_badge)
         tt_box.addLayout(tt_top)
         tt_desc = QLabel(
-            "Maintain subjects, faculty load, and class timings. Run conflict-aware scheduling and export clean HTML timetables."
+            "Manage faculty, assign C-23 subjects, and auto-generate conflict-free weekly timetables for both shifts."
         )
         tt_desc.setObjectName("Muted")
         tt_desc.setWordWrap(True)
@@ -590,7 +601,7 @@ class DashboardPage(QWidget):
         qp_top.addWidget(qp_badge)
         qp_box.addLayout(qp_top)
         qp_desc = QLabel(
-            "Build 40-mark mid-term papers mapped to syllabus chapters and course outcomes, or generate from lesson PDFs."
+            "Build 40-mark mid-term papers automatically from each exam's syllabus range and course outcomes."
         )
         qp_desc.setObjectName("Muted")
         qp_desc.setWordWrap(True)
@@ -676,98 +687,144 @@ class DashboardPage(QWidget):
         self.refresh_summary()
 
     def refresh_summary(self):
-        if not self.service:
-            self.tt_metrics.setText("SQLite-backed scheduling  ·  HTML export")
-            return
         try:
-            ds = self.service.load_workspace()
-            sessions = self.service.load_current_timetable()
+            with closing(get_connection()) as conn:
+                has_staff = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='staff'").fetchone()
+                has_fs = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='faculty_subjects'").fetchone()
+                has_tt = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='auto_timetable'").fetchone()
+                staff_n = conn.execute("SELECT COUNT(*) FROM staff").fetchone()[0] if has_staff else 0
+                fs_n = conn.execute("SELECT COUNT(*) FROM faculty_subjects").fetchone()[0] if has_fs else 0
+                tt_n = conn.execute("SELECT COUNT(*) FROM auto_timetable").fetchone()[0] if has_tt else 0
             self.tt_metrics.setText(
-                f"{len(ds.subjects)} subjects  ·  {len(ds.faculty)} faculty  ·  {len(sessions)} scheduled sessions"
+                f"{staff_n} faculty  ·  {fs_n} assigned subjects  ·  {tt_n} scheduled periods"
             )
         except Exception:
-            self.tt_metrics.setText("SQLite-backed scheduling  ·  HTML export")
+            self.tt_metrics.setText("SQLite-backed auto-timetable  ·  Shift 1 & Shift 2")
 
 
 class TimetablePage(QWidget):
+    """Faculty management, DB subject assignment, and conflict-free auto timetable."""
+
     status = Signal(str)
 
-    def __init__(self, service: TimetableService, parent=None):
+    def __init__(self, service: TimetableService | None = None, parent=None):
         super().__init__(parent)
         self.service = service
-        self.current_sessions = service.load_current_timetable()
-        self.pool = QThreadPool.globalInstance()
-        self._active_worker = None
+        self._staff_rows: list[tuple[str, str, int, int]] = []
+        self._assignments: dict[tuple[str, str], list[tuple[str, str]]] = {}
+        self._lab_codes: set[tuple[str, str]] = set()
+        self._weekly_periods: dict[tuple[str, str], int] = {}
+        self._schedule_entries: list[TimetableEntry] = []
+        self._schedule_conflicts: list[str] = []
+
         root = QVBoxLayout(self)
         root.setContentsMargins(32, 24, 32, 24)
         root.setSpacing(14)
-        root.addWidget(heading("Timetable studio", "Set up your class, subjects and faculty, then generate a weekly schedule."))
-        self.banner = QLabel("Changes are saved automatically to the local SQLite database.")
-        self.banner.setObjectName("InfoBanner")
-        root.addWidget(self.banner)
+
+        header_row = QHBoxLayout()
+        header_row.addWidget(
+            heading(
+                "Timetable",
+                "Manage faculty, assign DB subjects, and auto-generate conflict-free 50-minute weekly schedules (labs = 3 consecutive periods).",
+            ),
+            1,
+        )
+        self.banner = QLabel("Saved automatically to SQLite")
+        self.banner.setObjectName("StatusPill")
+        header_row.addWidget(self.banner, 0, Qt.AlignTop)
+        root.addLayout(header_row)
 
         self.tabs = QTabWidget()
         root.addWidget(self.tabs, 1)
-        self.subject_tab = QWidget()
         self.staff_tab = QWidget()
-        self.setup_tab = QWidget()
+        self.assign_tab = QWidget()
         self.schedule_tab = QWidget()
-        self.tabs.addTab(self.subject_tab, make_icon("book", "#66768B"), "Subjects")
+        self.faculty_tt_tab = QWidget()
         self.tabs.addTab(self.staff_tab, make_icon("user-plus", "#66768B"), "Faculty")
-        self.tabs.addTab(self.setup_tab, make_icon("clock", "#66768B"), "Class && timings")
+        self.tabs.addTab(
+            self.assign_tab,
+            make_icon("book", "#66768B"),
+            "Subject assignments",
+        )
         self.tabs.addTab(
             self.schedule_tab,
             make_icon("calendar-check", "#66768B"),
-            "Schedule",
+            "Timetable",
+        )
+        self.tabs.addTab(
+            self.faculty_tt_tab,
+            make_icon("clock", "#66768B"),
+            "Faculty timetable",
         )
         self.tabs.currentChanged.connect(self._update_tab_icons)
-        self._build_subjects()
         self._build_staff()
-        self._build_setup()
+        self._build_assignments()
         self._build_schedule()
+        self._build_faculty_timetable()
         self._update_tab_icons(self.tabs.currentIndex())
         self.refresh()
 
     def _update_tab_icons(self, active_index: int) -> None:
-        icons = ("book", "user-plus", "clock", "calendar-check")
+        icons = ("user-plus", "book", "calendar-check", "clock")
         for index, name in enumerate(icons):
             color = "#3152D8" if index == active_index else "#66768B"
             self.tabs.setTabIcon(index, make_icon(name, color))
+
+    def _ensure_tables(self, conn) -> None:
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS staff (
+                staff_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                email TEXT NOT NULL DEFAULT '',
+                max_periods_per_day INTEGER NOT NULL DEFAULT 6 CHECK (max_periods_per_day >= 1),
+                is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
+            );
+            CREATE TABLE IF NOT EXISTS faculty_subjects (
+                staff_id TEXT NOT NULL,
+                curriculum TEXT NOT NULL,
+                subject_code TEXT NOT NULL,
+                PRIMARY KEY (staff_id, curriculum, subject_code),
+                FOREIGN KEY (staff_id) REFERENCES staff(staff_id) ON DELETE CASCADE,
+                FOREIGN KEY (curriculum, subject_code) REFERENCES subjects(curriculum, subject_code) ON DELETE CASCADE
+            );
+            """
+        )
 
     def _table(self, headers):
         t = QTableWidget(0, len(headers))
         t.setHorizontalHeaderLabels(headers)
         t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        t.horizontalHeader().setMinimumHeight(38)
         t.verticalHeader().hide()
-        t.verticalHeader().setDefaultSectionSize(38)
-        t.setShowGrid(False)
+        t.verticalHeader().setDefaultSectionSize(42)
+        t.setShowGrid(True)
         t.setAlternatingRowColors(True)
         t.setSelectionBehavior(QAbstractItemView.SelectRows)
         t.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        t.setMinimumHeight(240)
+        t.setMinimumHeight(230)
         return t
 
-    def _build_subjects(self):
-        root = QVBoxLayout(self.subject_tab)
-        root.setContentsMargins(0, 14, 0, 0)
+    def _build_staff(self):
+        root = QVBoxLayout(self.staff_tab)
+        root.setContentsMargins(0, 12, 0, 0)
         root.setSpacing(14)
-        form_card, form = card(self, "Add or update a subject")
+
+        form_card, form = card(self, "Add or update faculty")
         row = QGridLayout()
         row.setHorizontalSpacing(12)
-        self.subject_code = QLineEdit()
-        self.subject_code.setPlaceholderText("e.g. CM-404")
-        self.subject_name = QLineEdit()
-        self.subject_name.setPlaceholderText("e.g. OOP through Java")
-        self.subject_periods = make_spinbox()
-        self.subject_periods.setRange(1, 40)
-        self.subject_length = make_spinbox()
-        self.subject_length.setRange(1, 6)
-        self.subject_room = SymbolComboBox()
-        self.subject_room.addItems(["lecture", "lab"])
+        self.staff_id = QLineEdit()
+        self.staff_id.setPlaceholderText("e.g. S006 (optional)")
+        self.staff_name = QLineEdit()
+        self.staff_name.setPlaceholderText("e.g. Anasuya")
+        self.staff_max = make_spinbox()
+        self.staff_max.setRange(1, 7)
+        self.staff_max.setValue(6)
         for i, (label, widget) in enumerate((
-            ("Code", self.subject_code), ("Subject name", self.subject_name),
-            ("Periods / week", self.subject_periods), ("Block length", self.subject_length),
-            ("Room type", self.subject_room),
+            ("Staff ID", self.staff_id),
+            ("Full name", self.staff_name),
+            ("Max periods / day", self.staff_max),
         )):
             cell = QVBoxLayout()
             cell.setSpacing(5)
@@ -777,47 +834,128 @@ class TimetablePage(QWidget):
             cell.addWidget(widget)
             row.addLayout(cell, 0, i)
         row.setColumnStretch(0, 1)
-        row.setColumnStretch(1, 2)
+        row.setColumnStretch(1, 3)
+        row.setColumnStretch(2, 1)
         form.addLayout(row)
+
         actions = QHBoxLayout()
         actions.setSpacing(10)
-        add = make_button("Add subject", True, "plus")
-        add.clicked.connect(self.add_subject)
-        delete = make_button("Delete selected", icon_name="trash")
-        delete.clicked.connect(self.delete_subject)
-        actions.addWidget(add)
-        actions.addWidget(delete)
+        save = make_button("Add faculty", True, "plus")
+        save.clicked.connect(self.add_staff)
+        remove = make_button("Delete selected", icon_name="trash")
+        remove.clicked.connect(self.delete_staff)
+        view_periods_btn = make_button("View allocated periods", icon_name="calendar-check")
+        view_periods_btn.clicked.connect(self._view_selected_faculty_periods)
+        actions.addWidget(save)
+        actions.addWidget(remove)
+        actions.addWidget(view_periods_btn)
         actions.addStretch()
         form.addLayout(actions)
         root.addWidget(form_card)
-        self.subject_table = self._table(["Code", "Subject", "Weekly periods", "Block", "Room"])
-        header = self.subject_table.horizontalHeader()
+
+        list_card, list_box = card(self)
+        hdr = QHBoxLayout()
+        title = QLabel("Faculty in database")
+        title.setObjectName("CardTitle")
+        self.staff_count_pill = QLabel("0 faculty")
+        self.staff_count_pill.setObjectName("TopbarHint")
+        hdr.addWidget(title)
+        hdr.addStretch()
+        hdr.addWidget(self.staff_count_pill)
+        list_box.addLayout(hdr)
+
+        self.staff_empty_hint = QLabel("No faculty in the database yet. Add a faculty member above.")
+        self.staff_empty_hint.setObjectName("EmptyHint")
+        self.staff_empty_hint.setWordWrap(True)
+        list_box.addWidget(self.staff_empty_hint)
+
+        self.staff_table = self._table(["Staff ID", "Name", "Max periods/day", "Assigned subjects", "Allocated periods"])
+        header = self.staff_table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.Stretch)
         header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.Stretch)
         header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
-        root.addWidget(self.subject_table, 1)
+        self.staff_table.cellDoubleClicked.connect(lambda row, _col: self._view_faculty_periods(row))
+        list_box.addWidget(self.staff_table, 1)
+        root.addWidget(list_card, 1)
 
-    def _build_staff(self):
-        root = QVBoxLayout(self.staff_tab)
-        root.setContentsMargins(0, 14, 0, 0)
+    def _build_faculty_timetable(self):
+        root = QVBoxLayout(self.faculty_tt_tab)
+        root.setContentsMargins(0, 12, 0, 0)
         root.setSpacing(14)
-        p, form = card(self, "Add or update faculty")
+
+        alloc_card, alloc_box = card(self)
+        alloc_hdr = QHBoxLayout()
+        alloc_title = QLabel("Faculty weekly timetable")
+        alloc_title.setObjectName("CardTitle")
+        alloc_lbl = QLabel("Select faculty")
+        alloc_lbl.setObjectName("FieldLabel")
+        self.faculty_alloc_picker = SymbolComboBox()
+        self.faculty_alloc_picker.setMinimumWidth(220)
+        self.faculty_alloc_picker.currentIndexChanged.connect(self._render_faculty_alloc)
+        self.faculty_alloc_pill = QLabel("0 periods/wk")
+        self.faculty_alloc_pill.setObjectName("TopbarHint")
+        alloc_hdr.addWidget(alloc_title)
+        alloc_hdr.addSpacing(12)
+        alloc_hdr.addWidget(alloc_lbl)
+        alloc_hdr.addWidget(self.faculty_alloc_picker)
+        alloc_hdr.addStretch()
+        alloc_hdr.addWidget(self.faculty_alloc_pill, 0, Qt.AlignVCenter)
+        alloc_box.addLayout(alloc_hdr)
+
+        self.faculty_alloc_empty = QLabel("No periods scheduled for this faculty member yet. Assign subjects in the 'Subject assignments' tab.")
+        self.faculty_alloc_empty.setObjectName("EmptyHint")
+        self.faculty_alloc_empty.setWordWrap(True)
+        alloc_box.addWidget(self.faculty_alloc_empty)
+
+        fac_headers = ["Day"]
+        for p, timing in TT_PERIOD_TIMINGS:
+            fac_headers.append(f"P{p}\n{timing}")
+            if p == TT_LUNCH_AFTER:
+                fac_headers.append(TT_LUNCH_LABEL)
+
+        self.faculty_alloc_table = QTableWidget(len(TT_DAYS), len(fac_headers))
+        self.faculty_alloc_table.setHorizontalHeaderLabels(fac_headers)
+        self.faculty_alloc_table.verticalHeader().hide()
+        self.faculty_alloc_table.verticalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.faculty_alloc_table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.faculty_alloc_table.horizontalHeader().setMinimumHeight(44)
+        self.faculty_alloc_table.setShowGrid(True)
+        self.faculty_alloc_table.setWordWrap(True)
+        self.faculty_alloc_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.faculty_alloc_table.setSelectionMode(QAbstractItemView.NoSelection)
+        self.faculty_alloc_table.setMinimumHeight(390)
+        a_hdr = self.faculty_alloc_table.horizontalHeader()
+        a_hdr.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        for col in range(1, len(fac_headers)):
+            a_hdr.setSectionResizeMode(col, QHeaderView.Stretch)
+        alloc_box.addWidget(self.faculty_alloc_table, 1)
+        root.addWidget(alloc_card, 1)
+
+    def _build_assignments(self):
+        root = QVBoxLayout(self.assign_tab)
+        root.setContentsMargins(0, 12, 0, 0)
+        root.setSpacing(14)
+
+        form_card, form = card(self, "Select faculty to manage their subjects")
         row = QGridLayout()
         row.setHorizontalSpacing(12)
-        self.staff_id = QLineEdit()
-        self.staff_id.setPlaceholderText("e.g. FAC-01")
-        self.staff_name = QLineEdit()
-        self.staff_name.setPlaceholderText("e.g. Dr. A. Sharma")
-        self.staff_email = QLineEdit()
-        self.staff_email.setPlaceholderText("e.g. sharma@college.edu")
-        self.staff_max = make_spinbox()
-        self.staff_max.setRange(1, 12)
-        self.staff_max.setValue(6)
-        for i, (label, widget) in enumerate((
-            ("Staff ID", self.staff_id), ("Full name", self.staff_name),
-            ("Email", self.staff_email), ("Max periods / day", self.staff_max),
+
+        self.assign_curriculum = SymbolComboBox()
+        for code, start_year in list_curriculums():
+            self.assign_curriculum.addItem(f"{code} ({start_year})", code)
+        default_curr = self.assign_curriculum.findData("C23")
+        if default_curr >= 0:
+            self.assign_curriculum.setCurrentIndex(default_curr)
+
+        self.assign_faculty = SymbolComboBox()
+        self.assign_semester = SymbolComboBox()
+
+        for col, (label, widget) in enumerate((
+            ("Curriculum", self.assign_curriculum),
+            ("Faculty (select once)", self.assign_faculty),
+            ("Filter semester", self.assign_semester),
         )):
             cell = QVBoxLayout()
             cell.setSpacing(5)
@@ -825,290 +963,745 @@ class TimetablePage(QWidget):
             lbl.setObjectName("FieldLabel")
             cell.addWidget(lbl)
             cell.addWidget(widget)
-            row.addLayout(cell, 0, i)
-        row.setColumnStretch(1, 2)
+            row.addLayout(cell, 0, col)
+        row.setColumnStretch(0, 1)
+        row.setColumnStretch(1, 3)
         row.setColumnStretch(2, 2)
         form.addLayout(row)
+
         actions = QHBoxLayout()
         actions.setSpacing(10)
-        save = make_button("Add faculty", True, "plus")
-        save.clicked.connect(self.add_staff)
-        remove = make_button("Delete selected", icon_name="trash")
-        remove.clicked.connect(self.delete_staff)
-        actions.addWidget(save)
-        actions.addWidget(remove)
+        save_btn = make_button("Save assignments", True, "check")
+        save_btn.clicked.connect(self.save_faculty_assignments)
+        clear_btn = make_button("Clear all for faculty", icon_name="trash")
+        clear_btn.clicked.connect(self.clear_faculty_assignments)
+        self.assign_load_pill = QLabel("0 subjects · 0p/wk (max 36p/wk)")
+        self.assign_load_pill.setObjectName("TopbarHint")
+        actions.addWidget(save_btn)
+        actions.addWidget(clear_btn)
         actions.addStretch()
+        actions.addWidget(self.assign_load_pill, 0, Qt.AlignVCenter)
         form.addLayout(actions)
-        root.addWidget(p)
-        self.staff_table = self._table(["Staff ID", "Name", "Email", "Max periods/day", "Subjects"])
-        header = self.staff_table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.Stretch)
-        header.setSectionResizeMode(2, QHeaderView.Stretch)
-        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(4, QHeaderView.Stretch)
-        root.addWidget(self.staff_table, 1)
+        root.addWidget(form_card)
 
-    def _build_setup(self):
-        root = QVBoxLayout(self.setup_tab)
-        root.setContentsMargins(0, 14, 0, 0)
-        root.setSpacing(14)
-        p, form = card(self, "Class details")
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(14)
-        grid.setVerticalSpacing(12)
-        self.program = QLineEdit("DIPLOMA • CME")
-        self.semester = QLineEdit("5th Semester")
-        self.class_name = QLineEdit("CME - 5th Sem")
-        self.academic_year = QLineEdit("")
-        self.academic_year.setPlaceholderText("e.g. 2026–27")
-        self.days = QLineEdit("Monday, Tuesday, Wednesday, Thursday, Friday")
-        self.periods = make_spinbox()
-        self.periods.setRange(1, 12)
-        self.periods.setValue(7)
-        self.break_after = make_spinbox()
-        self.break_after.setRange(0, 11)
-        self.break_after.setValue(4)
-        fields = [
-            ("Program", self.program), ("Semester", self.semester),
-            ("Class / cohort", self.class_name), ("Academic year", self.academic_year),
-            ("Working days (comma separated)", self.days), ("Periods per day", self.periods),
-            ("Break after period (0 = none)", self.break_after),
-        ]
-        for i, (label, widget) in enumerate(fields):
-            cell = QVBoxLayout()
-            cell.setSpacing(5)
-            lbl = QLabel(label)
-            lbl.setObjectName("FieldLabel")
-            cell.addWidget(lbl)
-            cell.addWidget(widget)
-            grid.addLayout(cell, i // 2, i % 2)
-        form.addLayout(grid)
-        actions = QHBoxLayout()
-        actions.setSpacing(10)
-        save = make_button("Apply class setup", True, "check")
-        save.clicked.connect(self.apply_setup)
-        sample = make_button("Restore sample data", icon_name="refresh")
-        sample.clicked.connect(self.restore_sample)
-        clear = make_button("Clear setup", icon_name="trash")
-        clear.clicked.connect(self.clear_setup)
-        actions.addWidget(save)
-        actions.addWidget(sample)
-        actions.addWidget(clear)
-        actions.addStretch()
-        form.addLayout(actions)
-        root.addWidget(p)
-        root.addStretch()
+        list_card, list_box = card(self)
+        hdr = QHBoxLayout()
+        title = QLabel("Check subjects taught by this faculty (both 1st & 2nd Shift)")
+        title.setObjectName("CardTitle")
+        self.assign_count_pill = QLabel("0 / 0 checked")
+        self.assign_count_pill.setObjectName("TopbarHint")
+        hdr.addWidget(title)
+        hdr.addStretch()
+        hdr.addWidget(self.assign_count_pill)
+        list_box.addLayout(hdr)
 
-    def _build_schedule(self):
-        root = QVBoxLayout(self.schedule_tab)
-        root.setContentsMargins(0, 14, 0, 0)
-        root.setSpacing(14)
-        p, box = card(self, "Generate timetable")
-        row = QHBoxLayout()
-        row.setSpacing(12)
-        intro = QLabel("The scheduler checks subject requirements, faculty availability and timetable constraints.")
-        intro.setObjectName("Muted")
-        intro.setWordWrap(True)
-        row.addWidget(intro, 1)
-        self.generate_btn = make_button("Generate schedule", True, "sparkle")
-        self.generate_btn.clicked.connect(self.generate)
-        self.export_btn = make_button("Export HTML", icon_name="export")
-        self.export_btn.clicked.connect(self.export_html)
-        row.addWidget(self.generate_btn)
-        row.addWidget(self.export_btn)
-        box.addLayout(row)
-        root.addWidget(p)
-        self.schedule_summary = QLabel("No generated timetable yet.")
-        self.schedule_summary.setObjectName("SectionTitle")
-        root.addWidget(self.schedule_summary)
-        self.schedule_table = self._table(["Day", "Period", "Time", "Subject", "Faculty", "Class"])
-        header = self.schedule_table.horizontalHeader()
+        self.assign_empty_hint = QLabel("Select a faculty member above to check, uncheck, or edit their subjects.")
+        self.assign_empty_hint.setObjectName("EmptyHint")
+        self.assign_empty_hint.setWordWrap(True)
+        list_box.addWidget(self.assign_empty_hint)
+
+        self._assign_loading = False
+        self._draft_checked: set[tuple[str, str]] = set()
+        self.assign_table = self._table(["Use", "Semester", "Code", "Subject", "Type", "Other faculty"])
+        header = self.assign_table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.Stretch)
-        header.setSectionResizeMode(4, QHeaderView.Stretch)
+        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
-        root.addWidget(self.schedule_table, 1)
+        self.assign_table.itemChanged.connect(self._on_assign_item_changed)
+        self.assign_table.cellClicked.connect(self._toggle_assign_row)
+        list_box.addWidget(self.assign_table, 1)
+        root.addWidget(list_card, 1)
 
-    def refresh(self):
-        ds = self.service.load_workspace()
-        self.subject_table.setRowCount(0)
-        for s in ds.subjects:
-            row = self.subject_table.rowCount()
-            self.subject_table.insertRow(row)
-            for col, value in enumerate((s.code, s.name, s.weekly_periods, s.session_length, s.required_room_type)):
-                item = QTableWidgetItem(str(value))
-                if col in (0, 2, 3, 4):
-                    item.setTextAlignment(Qt.AlignCenter)
-                self.subject_table.setItem(row, col, item)
+        self.assign_curriculum.currentIndexChanged.connect(self._reload_semesters)
+        self.assign_faculty.currentIndexChanged.connect(self._load_draft_for_faculty)
+        self.assign_semester.currentIndexChanged.connect(self._reload_subjects_table)
+
+    def _build_schedule(self):
+        root = QVBoxLayout(self.schedule_tab)
+        root.setContentsMargins(0, 12, 0, 0)
+        root.setSpacing(14)
+
+        filter_card, filter_box = card(self, "Auto-generated weekly timetable (50 min / period)")
+        bar = QHBoxLayout()
+        bar.setSpacing(12)
+
+        mode_lbl = QLabel("View by")
+        mode_lbl.setObjectName("FieldLabel")
+        self.tt_view_mode = SymbolComboBox()
+        self.tt_view_mode.addItems(["Semester & Shift", "Faculty"])
+        self.tt_view_mode.setMinimumWidth(155)
+
+        target_lbl = QLabel("Select")
+        target_lbl.setObjectName("FieldLabel")
+        self.tt_target = SymbolComboBox()
+        self.tt_target.setMinimumWidth(260)
+
+        regen_btn = make_button("Regenerate", icon_name="refresh")
+        regen_btn.clicked.connect(self._regenerate_timetable)
+
+        legend_theory = QLabel("Theory · 2p / 1p")
+        legend_theory.setStyleSheet("color:#0C4A6E;background:#F0F9FF;border:1px solid #BAE6FD;border-radius:5px;padding:2px 7px;font-size:7.5pt;font-weight:700;")
+        legend_lab = QLabel("Lab · 3 consecutive periods")
+        legend_lab.setStyleSheet("color:#3152D8;background:#EEF2FF;border:1px solid #C7D2FE;border-radius:5px;padding:2px 7px;font-size:7.5pt;font-weight:700;")
+
+        bar.addWidget(mode_lbl)
+        bar.addWidget(self.tt_view_mode)
+        bar.addWidget(target_lbl)
+        bar.addWidget(self.tt_target)
+        bar.addWidget(regen_btn)
+        bar.addStretch()
+        bar.addWidget(legend_theory, 0, Qt.AlignVCenter)
+        bar.addWidget(legend_lab, 0, Qt.AlignVCenter)
+        filter_box.addLayout(bar)
+
+        self.tt_conflict_banner = QLabel("")
+        self.tt_conflict_banner.setObjectName("WarnBanner")
+        self.tt_conflict_banner.setWordWrap(True)
+        self.tt_conflict_banner.setVisible(False)
+        filter_box.addWidget(self.tt_conflict_banner)
+        root.addWidget(filter_card)
+
+        grid_card, grid_box = card(self)
+        hdr = QHBoxLayout()
+        title = QLabel("Weekly schedule")
+        title.setObjectName("CardTitle")
+        self.tt_summary_pill = QLabel("0 periods scheduled")
+        self.tt_summary_pill.setObjectName("TopbarHint")
+        hdr.addWidget(title)
+        hdr.addStretch()
+        hdr.addWidget(self.tt_summary_pill)
+        grid_box.addLayout(hdr)
+
+        self.tt_empty_hint = QLabel(
+            "No sessions scheduled yet. Assign faculty to subjects in the 'Subject assignments' tab and the timetable will fill automatically."
+        )
+        self.tt_empty_hint.setObjectName("EmptyHint")
+        self.tt_empty_hint.setWordWrap(True)
+        grid_box.addWidget(self.tt_empty_hint)
+
+        col_headers = ["Day"]
+        for p, timing in TT_PERIOD_TIMINGS:
+            col_headers.append(f"P{p}\n{timing}")
+            if p == TT_LUNCH_AFTER:
+                col_headers.append(TT_LUNCH_LABEL)
+
+        self.tt_grid_table = QTableWidget(len(TT_DAYS), len(col_headers))
+        self.tt_grid_table.setHorizontalHeaderLabels(col_headers)
+        self.tt_grid_table.verticalHeader().hide()
+        self.tt_grid_table.verticalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.tt_grid_table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.tt_grid_table.horizontalHeader().setMinimumHeight(46)
+        self.tt_grid_table.setShowGrid(True)
+        self.tt_grid_table.setWordWrap(True)
+        self.tt_grid_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tt_grid_table.setSelectionMode(QAbstractItemView.NoSelection)
+        self.tt_grid_table.setMinimumHeight(390)
+        g_hdr = self.tt_grid_table.horizontalHeader()
+        g_hdr.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        for col in range(1, len(col_headers)):
+            g_hdr.setSectionResizeMode(col, QHeaderView.Stretch)
+        grid_box.addWidget(self.tt_grid_table, 1)
+        root.addWidget(grid_card, 1)
+
+        self.tt_view_mode.currentIndexChanged.connect(self._reload_tt_targets)
+        self.tt_target.currentIndexChanged.connect(self._render_tt_grid)
+
+    def _pick_subject_from_row(self, _row: int, _col: int) -> None:
+        return
+
+    def _toggle_assign_row(self, row: int, col: int) -> None:
+        if col == 0 or self._assign_loading:
+            return
+        chk = self.assign_table.item(row, 0)
+        if chk is not None:
+            chk.setCheckState(
+                Qt.Unchecked if chk.checkState() == Qt.Checked else Qt.Checked
+            )
+
+    def _on_assign_item_changed(self, item: QTableWidgetItem) -> None:
+        if self._assign_loading or item.column() != 0:
+            return
+        key = item.data(Qt.UserRole)
+        if not key:
+            return
+        if item.checkState() == Qt.Checked:
+            self._draft_checked.add(key)
+        else:
+            self._draft_checked.discard(key)
+        self._update_assign_load_pill()
+
+    def _load_draft_for_faculty(self, *_args) -> None:
+        curr = str(self.assign_curriculum.currentData() or "")
+        sid = str(self.assign_faculty.currentData() or "")
+        self._draft_checked = {
+            (c, code)
+            for (c, code), pairs in self._assignments.items()
+            if c == curr and any(p_sid == sid for p_sid, _name in pairs)
+        }
+        self._reload_subjects_table()
+
+    def _update_assign_load_pill(self) -> None:
+        curr = str(self.assign_curriculum.currentData() or "")
+        sid = str(self.assign_faculty.currentData() or "")
+        max_p = next((r[2] for r in self._staff_rows if r[0] == sid), 6)
+        max_week = max_p * len(TT_DAYS)
+        per_shift = 0
+        count = 0
+        for c, code in self._draft_checked:
+            if c != curr:
+                continue
+            count += 1
+            is_lab = (c, code) in self._lab_codes
+            per_shift += self._weekly_periods.get((c, code), 3 if is_lab else 4)
+        both = per_shift * 2
+        self.assign_load_pill.setText(
+            f"{count} subject(s) · {per_shift}p/shift × 2 = {both}p/wk (max {max_week}p/wk)"
+        )
+        if both > max_week:
+            self.assign_load_pill.setObjectName("CoPillWarn")
+        elif count > 0:
+            self.assign_load_pill.setObjectName("StatusPill")
+        else:
+            self.assign_load_pill.setObjectName("TopbarHint")
+        self.assign_load_pill.style().unpolish(self.assign_load_pill)
+        self.assign_load_pill.style().polish(self.assign_load_pill)
+
+    def _next_staff_id(self, conn) -> str:
+        existing = {r[0] for r in conn.execute("SELECT staff_id FROM staff")}
+        num = 1
+        while f"S{num:03d}" in existing:
+            num += 1
+        return f"S{num:03d}"
+
+    def _period_col_index(self, period: int) -> int:
+        return period if period <= TT_LUNCH_AFTER else period + 1
+
+    def refresh(self) -> None:
+        all_subjects = list_master_subjects()
+        with closing(get_connection()) as conn:
+            self._ensure_tables(conn)
+            self._staff_rows = conn.execute(
+                "SELECT staff_id, name, max_periods_per_day, is_active FROM staff ORDER BY staff_id"
+            ).fetchall()
+            assign_rows = conn.execute(
+                """
+                SELECT DISTINCT fs.curriculum, fs.subject_code, s.staff_id, s.name
+                FROM faculty_subjects fs
+                JOIN staff s ON s.staff_id = fs.staff_id
+                ORDER BY s.name COLLATE NOCASE
+                """
+            ).fetchall()
+            lab_rows = conn.execute(
+                """
+                SELECT sub.curriculum, sub.subject_code
+                FROM subjects sub
+                WHERE EXISTS (
+                    SELECT 1 FROM topics t
+                    WHERE t.curriculum = sub.curriculum
+                      AND t.subject_code = sub.subject_code
+                      AND t.topic_type = 'lab'
+                ) OR LOWER(sub.subject_name) LIKE '%lab%'
+                """
+            ).fetchall()
+            sub_cols = {r[1] for r in conn.execute("PRAGMA table_info(subjects)")}
+            if "weekly_periods" in sub_cols:
+                wp_rows = conn.execute(
+                    "SELECT curriculum, subject_code, weekly_periods FROM subjects"
+                ).fetchall()
+                self._weekly_periods = {(str(r[0]), str(r[1])): int(r[2]) for r in wp_rows}
+            else:
+                self._weekly_periods = {}
+            conn.commit()
+
+        self._lab_codes = {(str(r[0]), str(r[1])) for r in lab_rows}
+        self._assignments = {}
+        staff_subjects: dict[str, list[str]] = {}
+        for curr, code, sid, sname in assign_rows:
+            self._assignments.setdefault((curr, code), []).append((sid, sname))
+            staff_subjects.setdefault(sid, []).append(code)
+        self._staff_subjects_map = staff_subjects
+
+        self._schedule_entries = load_saved_auto_timetable()
+        self._populate_staff_table(staff_subjects)
+
+        current_staff = self.assign_faculty.currentData()
+        self.assign_faculty.blockSignals(True)
+        self.assign_faculty.clear()
+        for sid, name, _max_p, _active in self._staff_rows:
+            self.assign_faculty.addItem(f"{name} ({sid})", sid)
+        if current_staff:
+            idx = self.assign_faculty.findData(current_staff)
+            if idx >= 0:
+                self.assign_faculty.setCurrentIndex(idx)
+        self.assign_faculty.blockSignals(False)
+
+        self._all_subjects = all_subjects
+        self._reload_faculty_alloc_picker()
+        self._reload_semesters()
+        self._reload_tt_targets()
+        self._refresh_overload_banner()
+
+    def _refresh_overload_banner(self) -> None:
+        overloaded = []
+        for sid, name, max_p, _active in self._staff_rows:
+            needed = 0
+            for (curr, code), pairs in self._assignments.items():
+                if any(p_sid == sid for p_sid, _name in pairs):
+                    is_lab = (curr, code) in self._lab_codes
+                    needed += self._weekly_periods.get((curr, code), 3 if is_lab else 4) * 2
+            max_week = max_p * len(TT_DAYS)
+            if needed > max_week:
+                overloaded.append(f"{name} ({needed}/{max_week}p)")
+        if overloaded:
+            self.tt_conflict_banner.setText(
+                "Faculty overload (cannot place all periods without double-booking): "
+                + ", ".join(overloaded)
+                + ". Reassign some subjects to other faculty, then click Regenerate."
+            )
+            self.tt_conflict_banner.setToolTip("\n".join(self._schedule_conflicts or overloaded))
+            self.tt_conflict_banner.setVisible(True)
+        elif not self._schedule_conflicts:
+            self.tt_conflict_banner.setVisible(False)
+
+    def _reload_faculty_alloc_picker(self) -> None:
+        prev = self.faculty_alloc_picker.currentData()
+        self.faculty_alloc_picker.blockSignals(True)
+        self.faculty_alloc_picker.clear()
+        for sid, name, _max_p, _active in self._staff_rows:
+            self.faculty_alloc_picker.addItem(f"{name} ({sid})", sid)
+        if prev is not None:
+            idx = self.faculty_alloc_picker.findData(prev)
+            if idx >= 0:
+                self.faculty_alloc_picker.setCurrentIndex(idx)
+        self.faculty_alloc_picker.blockSignals(False)
+        self._render_faculty_alloc()
+
+    def _entry_merge_key(self, entry: TimetableEntry) -> tuple[str, int, str, str, str, bool]:
+        return (
+            entry.curriculum,
+            entry.semester,
+            entry.shift,
+            entry.subject_code,
+            entry.staff_id,
+            entry.is_lab,
+        )
+
+    def _fill_weekly_grid(
+        self,
+        table: QTableWidget,
+        filtered: list[TimetableEntry],
+        mode: str,
+    ) -> None:
+        """Render a Day × Period grid, merging consecutive identical sessions horizontally."""
+        table.clearSpans()
+        table.clearContents()
+        lookup = {(e.day, e.period): e for e in filtered}
+        lunch_col = TT_LUNCH_AFTER + 1
+        morning_periods = [p for p, _t in TT_PERIOD_TIMINGS if p <= TT_LUNCH_AFTER]
+        afternoon_periods = [p for p, _t in TT_PERIOD_TIMINGS if p > TT_LUNCH_AFTER]
+
+        for row, day in enumerate(TT_DAYS):
+            day_item = QTableWidgetItem(day)
+            day_item.setTextAlignment(Qt.AlignCenter)
+            f = day_item.font()
+            f.setBold(True)
+            day_item.setFont(f)
+            day_item.setBackground(QColor("#F8FAFC"))
+            table.setItem(row, 0, day_item)
+
+            lunch_item = QTableWidgetItem("LUNCH")
+            lunch_item.setTextAlignment(Qt.AlignCenter)
+            lunch_item.setBackground(QColor("#F1F5F9"))
+            lunch_item.setForeground(QColor("#64748B"))
+            lf = lunch_item.font()
+            lf.setBold(True)
+            lunch_item.setFont(lf)
+            table.setItem(row, lunch_col, lunch_item)
+
+            for session_periods in (morning_periods, afternoon_periods):
+                i = 0
+                while i < len(session_periods):
+                    p = session_periods[i]
+                    col = self._period_col_index(p)
+                    entry = lookup.get((day, p))
+                    if not entry:
+                        empty = QTableWidgetItem("")
+                        empty.setTextAlignment(Qt.AlignCenter)
+                        table.setItem(row, col, empty)
+                        i += 1
+                        continue
+                    key = self._entry_merge_key(entry)
+                    run = 1
+                    while i + run < len(session_periods):
+                        nxt = lookup.get((day, session_periods[i + run]))
+                        if nxt and self._entry_merge_key(nxt) == key:
+                            run += 1
+                        else:
+                            break
+                    if mode == "Semester & Shift":
+                        text = f"{entry.subject_name}\n{entry.staff_name}"
+                    else:
+                        short_shift = "S1" if entry.shift == "1st Shift" else "S2"
+                        text = f"{entry.subject_name}\nSem {entry.semester} · {short_shift}"
+                    if entry.is_lab:
+                        text += " (Lab)"
+                    if run > 1:
+                        text += f"  [{run}p]"
+                    cell = QTableWidgetItem(text)
+                    cell.setTextAlignment(Qt.AlignCenter)
+                    cell.setToolTip(
+                        f"{entry.subject_code} — {entry.subject_name}\n"
+                        f"Faculty: {entry.staff_name}\n"
+                        f"Class: {entry.curriculum} · Sem {entry.semester} · {entry.shift}\n"
+                        f"Duration: {run} period(s)"
+                    )
+                    if entry.staff_id == TT_ACT_ID:
+                        cell.setBackground(QColor("#F0FDF4"))
+                        cell.setForeground(QColor("#166534"))
+                    elif entry.is_lab:
+                        cell.setBackground(QColor("#EEF2FF"))
+                        cell.setForeground(QColor("#3152D8"))
+                    else:
+                        cell.setBackground(QColor("#F0F9FF"))
+                        cell.setForeground(QColor("#0C4A6E"))
+                    cf = cell.font()
+                    cf.setBold(True)
+                    cell.setFont(cf)
+                    table.setItem(row, col, cell)
+                    if run > 1:
+                        table.setSpan(row, col, 1, run)
+                    i += run
+
+    def _render_faculty_alloc(self, *_args) -> None:
+        sid = self.faculty_alloc_picker.currentData()
+        filtered = [e for e in self._schedule_entries if sid and e.staff_id == sid]
+        self.faculty_alloc_empty.setVisible(not filtered)
+        s1 = sum(1 for e in filtered if e.shift == "1st Shift")
+        s2 = sum(1 for e in filtered if e.shift == "2nd Shift")
+        self.faculty_alloc_pill.setText(
+            f"{len(filtered)} period(s)/wk  ·  S1: {s1}  ·  S2: {s2}" if filtered else "0 periods/wk"
+        )
+        self._fill_weekly_grid(self.faculty_alloc_table, filtered, "Faculty")
+
+    def _populate_staff_table(self, staff_subjects: dict[str, list[str]]) -> None:
+        s1_counts: dict[str, int] = {}
+        s2_counts: dict[str, int] = {}
+        for e in self._schedule_entries:
+            if e.shift == "1st Shift":
+                s1_counts[e.staff_id] = s1_counts.get(e.staff_id, 0) + 1
+            else:
+                s2_counts[e.staff_id] = s2_counts.get(e.staff_id, 0) + 1
+
         self.staff_table.setRowCount(0)
-        for f in ds.faculty:
+        for sid, name, max_p, _active in self._staff_rows:
             row = self.staff_table.rowCount()
             self.staff_table.insertRow(row)
-            subj = ", ".join(next((s.code for s in ds.subjects if s.id == sid), str(sid)) for sid in f.subject_ids)
-            for col, value in enumerate((f.employee_id, f.name, f.email, f.max_periods_per_day, subj)):
+            assigned_list = sorted(staff_subjects.get(sid, []))
+            assigned_codes = ", ".join(assigned_list) or "—"
+            s1 = s1_counts.get(sid, 0)
+            s2 = s2_counts.get(sid, 0)
+            total = s1 + s2
+            needed = 0
+            for (curr, code), pairs in self._assignments.items():
+                if any(p_sid == sid for p_sid, _name in pairs):
+                    is_lab = (curr, code) in self._lab_codes
+                    needed += self._weekly_periods.get((curr, code), 3 if is_lab else 4) * 2
+            max_week = max_p * len(TT_DAYS)
+            if needed > max_week:
+                alloc_text = f"{total}/{needed}p (max {max_week})"
+            elif total:
+                alloc_text = f"{total}/wk  (S1: {s1} · S2: {s2})"
+            else:
+                alloc_text = "0"
+            for col, value in enumerate((sid, name, max_p, assigned_codes, alloc_text)):
                 item = QTableWidgetItem(str(value))
-                if col in (0, 3):
+                if col in (0, 2, 4):
                     item.setTextAlignment(Qt.AlignCenter)
+                if col in (0, 1):
+                    font = item.font()
+                    font.setBold(True)
+                    item.setFont(font)
+                if col == 4 and needed > max_week:
+                    item.setForeground(QColor("#B91C1C"))
+                    item.setBackground(QColor("#FEF2F2"))
+                    item.setToolTip(
+                        f"Overloaded: assigned {needed} periods/week across both shifts, "
+                        f"but max capacity is {max_week} ({len(TT_DAYS)} days × {max_p}/day)."
+                    )
+                    f = item.font()
+                    f.setBold(True)
+                    item.setFont(f)
+                elif col == 4 and total > 0:
+                    item.setForeground(QColor("#3152D8"))
+                    f = item.font()
+                    f.setBold(True)
+                    item.setFont(f)
                 self.staff_table.setItem(row, col, item)
-        self.current_sessions = self.service.load_current_timetable()
-        self.render_schedule()
+        self.staff_empty_hint.setVisible(not self._staff_rows)
+        self.staff_count_pill.setText(f"{len(self._staff_rows)} faculty")
 
-    def add_subject(self):
-        try:
-            self.service.upsert_subject(
-                self.subject_code.text(), self.subject_name.text(),
-                self.subject_periods.value(), self.subject_length.value(),
-                self.subject_room.currentText(),
-            )
-            self.subject_code.clear()
-            self.subject_name.clear()
-            self.refresh()
-            self.banner.setText("Subject saved.")
-        except Exception as exc:
-            QMessageBox.warning(self, "Subject", str(exc))
-
-    def delete_subject(self):
-        row = self.subject_table.currentRow()
+    def _view_selected_faculty_periods(self) -> None:
+        row = self.staff_table.currentRow()
         if row < 0:
+            QMessageBox.information(self, "Faculty periods", "Select a faculty member to view their allocated periods.")
             return
-        code = self.subject_table.item(row, 0).text()
-        item = next((s for s in self.service.load_workspace().subjects if s.code == code), None)
-        if item:
-            self.service.delete_subject(item.id)
-            self.refresh()
+        self._view_faculty_periods(row)
 
-    def add_staff(self):
+    def _view_faculty_periods(self, row: int) -> None:
+        item = self.staff_table.item(row, 0)
+        if not item:
+            return
+        sid = item.text()
+        self._reload_faculty_alloc_picker()
+        idx = self.faculty_alloc_picker.findData(sid)
+        if idx >= 0:
+            self.faculty_alloc_picker.setCurrentIndex(idx)
+        self.tabs.setCurrentWidget(self.faculty_tt_tab)
+
+    def _regenerate_timetable(self) -> None:
         try:
-            ds = self.service.load_workspace()
-            self.service.upsert_faculty(
-                self.staff_id.text(), self.staff_name.text(), self.staff_max.value(),
-                None, tuple(s.id for s in ds.subjects), self.staff_email.text(),
-            )
-            self.staff_id.clear()
-            self.staff_name.clear()
-            self.staff_email.clear()
-            self.refresh()
-            self.banner.setText("Faculty member saved.")
+            result = rebuild_and_save_auto_timetable()
         except Exception as exc:
-            QMessageBox.warning(self, "Faculty", str(exc))
+            QMessageBox.warning(self, "Timetable regeneration failed", str(exc))
+            self.banner.setText("Regeneration failed")
+            return
+        self._schedule_entries = result.entries
+        self._schedule_conflicts = result.conflicts
+        if result.conflicts:
+            preview = " · ".join(result.conflicts[:3])
+            extra = f" (+{len(result.conflicts) - 3} more — hover for full list)" if len(result.conflicts) > 3 else ""
+            self.tt_conflict_banner.setText(f"{len(result.conflicts)} issue(s): {preview}{extra}")
+            self.tt_conflict_banner.setToolTip("\n".join(result.conflicts))
+            self.tt_conflict_banner.setVisible(True)
+            self.banner.setText(f"Timetable updated ({len(result.conflicts)} issue(s))")
+        else:
+            self.tt_conflict_banner.setVisible(False)
+            self.banner.setText(f"Timetable updated · {len(result.entries)} periods")
+        if hasattr(self, "_staff_subjects_map"):
+            self._populate_staff_table(self._staff_subjects_map)
+        self._render_faculty_alloc()
+        self._reload_tt_targets()
 
-    def delete_staff(self):
+    def _reload_tt_targets(self, *_args) -> None:
+        mode = self.tt_view_mode.currentText()
+        prev = self.tt_target.currentData()
+        self.tt_target.blockSignals(True)
+        self.tt_target.clear()
+        if mode == "Semester & Shift":
+            sems = sorted({(e.curriculum, e.semester, e.shift) for e in self._schedule_entries})
+            for curr, sem, shift in sems:
+                self.tt_target.addItem(f"{curr} — {_semester_label(sem)} · {shift}", (curr, sem, shift))
+        else:
+            staff_pairs = sorted(
+                {(e.staff_id, e.staff_name) for e in self._schedule_entries if e.staff_id != TT_ACT_ID},
+                key=lambda x: x[1].lower(),
+            )
+            for sid, name in staff_pairs:
+                self.tt_target.addItem(f"{name} ({sid})", sid)
+        if prev is not None:
+            idx = self.tt_target.findData(prev)
+            if idx >= 0:
+                self.tt_target.setCurrentIndex(idx)
+        self.tt_target.blockSignals(False)
+        self._render_tt_grid()
+
+    def _render_tt_grid(self, *_args) -> None:
+        mode = self.tt_view_mode.currentText()
+        target = self.tt_target.currentData()
+        if mode == "Semester & Shift" and target is not None:
+            curr, sem, shift = target
+            filtered = [e for e in self._schedule_entries if (e.curriculum, e.semester, e.shift) == (curr, sem, shift)]
+        elif mode == "Faculty" and target is not None:
+            filtered = [e for e in self._schedule_entries if e.staff_id == target]
+        else:
+            filtered = []
+
+        self.tt_empty_hint.setVisible(not self._schedule_entries)
+        if mode == "Faculty" and filtered:
+            s1 = sum(1 for e in filtered if e.shift == "1st Shift")
+            s2 = sum(1 for e in filtered if e.shift == "2nd Shift")
+            self.tt_summary_pill.setText(f"{len(filtered)} period(s)/wk  ·  S1: {s1}  ·  S2: {s2}")
+        else:
+            self.tt_summary_pill.setText(f"{len(filtered)} period(s) shown · {len(self._schedule_entries)} total")
+
+        self._fill_weekly_grid(self.tt_grid_table, filtered, mode)
+
+    def _reload_semesters(self, *_args) -> None:
+        curr = str(self.assign_curriculum.currentData() or "")
+        sid = str(self.assign_faculty.currentData() or "")
+        self._draft_checked = {
+            (c, code)
+            for (c, code), pairs in self._assignments.items()
+            if c == curr and any(p_sid == sid for p_sid, _name in pairs)
+        }
+        semesters = sorted({s.semester for s in getattr(self, "_all_subjects", ()) if s.curriculum == curr and s.semester != 6})
+        prev_sem = self.assign_semester.currentData()
+        self.assign_semester.blockSignals(True)
+        self.assign_semester.clear()
+        self.assign_semester.addItem("All semesters", None)
+        for sem in semesters:
+            self.assign_semester.addItem(_semester_label(sem), sem)
+        if prev_sem in semesters:
+            self.assign_semester.setCurrentIndex(self.assign_semester.findData(prev_sem))
+        else:
+            self.assign_semester.setCurrentIndex(0)
+        self.assign_semester.blockSignals(False)
+        self._reload_subjects_table()
+
+    def _reload_subjects_table(self, *_args) -> None:
+        curr = str(self.assign_curriculum.currentData() or "")
+        sem = self.assign_semester.currentData()
+        sid = str(self.assign_faculty.currentData() or "")
+        subjects = sorted(
+            [
+                s for s in getattr(self, "_all_subjects", ())
+                if s.curriculum == curr and s.semester != 6 and (sem is None or s.semester == sem)
+            ],
+            key=lambda s: (s.semester, s.code),
+        )
+        self._assign_loading = True
+        try:
+            self.assign_table.setRowCount(0)
+            checked_visible = 0
+            for s in subjects:
+                row = self.assign_table.rowCount()
+                self.assign_table.insertRow(row)
+                is_checked = (curr, s.code) in self._draft_checked
+                if is_checked:
+                    checked_visible += 1
+                is_lab = (curr, s.code) in self._lab_codes
+                wp = self._weekly_periods.get((curr, s.code), 3 if is_lab else 4)
+                other_names = [
+                    name for p_sid, name in self._assignments.get((curr, s.code), [])
+                    if p_sid != sid
+                ]
+
+                chk_item = QTableWidgetItem("")
+                chk_item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
+                chk_item.setCheckState(Qt.Checked if is_checked else Qt.Unchecked)
+                chk_item.setData(Qt.UserRole, (curr, s.code))
+                chk_item.setTextAlignment(Qt.AlignCenter)
+
+                sem_item = QTableWidgetItem(f"Sem {s.semester}")
+                sem_item.setTextAlignment(Qt.AlignCenter)
+
+                code_item = QTableWidgetItem(s.code)
+                code_item.setTextAlignment(Qt.AlignCenter)
+                font = code_item.font()
+                font.setBold(True)
+                code_item.setFont(font)
+
+                name_item = QTableWidgetItem(s.name)
+
+                type_item = QTableWidgetItem(f"Lab · {wp}p/wk" if is_lab else f"Theory · {wp}p/wk")
+                type_item.setTextAlignment(Qt.AlignCenter)
+                if is_lab:
+                    type_item.setBackground(QColor("#EEF2FF"))
+                    type_item.setForeground(QColor("#3152D8"))
+                else:
+                    type_item.setBackground(QColor("#F8FAFC"))
+                    type_item.setForeground(QColor("#475569"))
+
+                other_item = QTableWidgetItem(", ".join(other_names) if other_names else "—")
+                other_item.setForeground(QColor("#64748B"))
+
+                self.assign_table.setItem(row, 0, chk_item)
+                self.assign_table.setItem(row, 1, sem_item)
+                self.assign_table.setItem(row, 2, code_item)
+                self.assign_table.setItem(row, 3, name_item)
+                self.assign_table.setItem(row, 4, type_item)
+                self.assign_table.setItem(row, 5, other_item)
+        finally:
+            self._assign_loading = False
+
+        self.assign_empty_hint.setVisible(not (sid and subjects))
+        self.assign_count_pill.setText(f"{checked_visible} / {len(subjects)} checked")
+        self._update_assign_load_pill()
+
+    def add_staff(self) -> None:
+        name = self.staff_name.text().strip()
+        if not name:
+            QMessageBox.warning(self, "Faculty", "Enter the faculty member's full name.")
+            self.staff_name.setFocus()
+            return
+        max_p = self.staff_max.value()
+        with closing(get_connection()) as conn:
+            self._ensure_tables(conn)
+            sid = self.staff_id.text().strip() or self._next_staff_id(conn)
+            conn.execute(
+                """
+                INSERT INTO staff (staff_id, name, email, max_periods_per_day, is_active)
+                VALUES (?, ?, '', ?, 1)
+                ON CONFLICT(staff_id) DO UPDATE SET
+                    name = excluded.name,
+                    max_periods_per_day = excluded.max_periods_per_day,
+                    is_active = 1
+                """,
+                (sid, name, max_p),
+            )
+            conn.commit()
+        self.staff_id.clear()
+        self.staff_name.clear()
+        self.refresh()
+        self._regenerate_timetable()
+        self.banner.setText(f"Saved faculty {name} ({sid})")
+
+    def delete_staff(self) -> None:
         row = self.staff_table.currentRow()
         if row < 0:
             return
-        staff_id = self.staff_table.item(row, 0).text()
-        item = next((f for f in self.service.load_workspace().faculty if f.employee_id == staff_id), None)
-        if item:
-            self.service.delete_faculty(item.id)
-            self.refresh()
-
-    def apply_setup(self):
-        try:
-            days = tuple(x.strip() for x in self.days.text().split(",") if x.strip())
-            if not days:
-                raise ValueError("Enter at least one working day.")
-            self.service.configure_simple_setup(
-                self.program.text(), self.semester.text(), self.class_name.text(),
-                days, self.periods.value(), self.break_after.value(),
-                self.academic_year.text() or None,
-            )
-            self.refresh()
-            self.banner.setText("Class setup applied and saved.")
-        except Exception as exc:
-            QMessageBox.warning(self, "Class setup", str(exc))
-
-    def restore_sample(self):
-        self.service.reset_sample_data()
+        sid = self.staff_table.item(row, 0).text()
+        name = self.staff_table.item(row, 1).text()
+        if QMessageBox.question(
+            self, "Delete faculty", f"Delete {name} ({sid}) and remove their subject assignments?"
+        ) != QMessageBox.Yes:
+            return
+        with closing(get_connection()) as conn:
+            self._ensure_tables(conn)
+            conn.execute("DELETE FROM staff WHERE staff_id = ?", (sid,))
+            conn.commit()
         self.refresh()
-        self.banner.setText("Sample timetable data restored.")
+        self._regenerate_timetable()
+        self.banner.setText(f"Deleted faculty {name}")
 
-    def clear_setup(self):
-        answer = QMessageBox.question(self, "Clear setup", "Clear all timetable setup data?")
-        if answer == QMessageBox.Yes:
-            self.service.clear_all_inputs()
-            self.current_sessions = []
-            self.service.save_current_timetable([])
-            self.refresh()
-            self.banner.setText("Timetable setup cleared.")
-
-    def generate(self):
-        ds = self.service.load_workspace()
-        if not ds.subjects or not ds.faculty or not ds.cohorts or not ds.time_slots:
-            QMessageBox.information(self, "Timetable", "Add subjects and faculty, then apply a class setup before generating.")
+    def save_faculty_assignments(self) -> None:
+        curr = str(self.assign_curriculum.currentData() or "")
+        sid = str(self.assign_faculty.currentData() or "")
+        if not (curr and sid):
+            QMessageBox.information(self, "Subject assignments", "Select a faculty member first.")
             return
-        self.generate_btn.setEnabled(False)
-        self.banner.setText("Generating timetable in the background…")
-        worker = FunctionWorker(lambda: self.service.generate_draft(ds))
-        self._active_worker = worker
-        worker.signals.finished.connect(self._generation_done)
-        worker.signals.failed.connect(self._generation_failed)
-        self.pool.start(worker)
+        selected = sorted(code for c, code in self._draft_checked if c == curr)
+        with closing(get_connection()) as conn:
+            self._ensure_tables(conn)
+            conn.execute(
+                "DELETE FROM faculty_subjects WHERE staff_id = ? AND curriculum = ?",
+                (sid, curr),
+            )
+            conn.executemany(
+                "INSERT INTO faculty_subjects (staff_id, curriculum, subject_code) VALUES (?, ?, ?)",
+                [(sid, curr, code) for code in selected],
+            )
+            conn.commit()
+        self.refresh()
+        self._regenerate_timetable()
+        self.banner.setText(f"Saved {len(selected)} subject(s) for {self.assign_faculty.currentText()}")
 
-    def _generation_done(self, result):
-        self._active_worker = None
-        self.generate_btn.setEnabled(True)
-        if result.status != "success":
-            details = "\n".join(issue.message for issue in result.issues) or "\n".join(result.suggestions)
-            QMessageBox.warning(self, "Could not generate timetable", details or result.status)
-            self.banner.setText("Generation needs attention.")
+    def clear_faculty_assignments(self) -> None:
+        curr = str(self.assign_curriculum.currentData() or "")
+        sid = str(self.assign_faculty.currentData() or "")
+        if not (curr and sid):
             return
-        self.current_sessions = list(result.sessions)
-        self.service.save_current_timetable(self.current_sessions)
-        self.render_schedule()
-        self.banner.setText(f"Timetable generated · {len(self.current_sessions)} scheduled sessions")
-        self.tabs.setCurrentWidget(self.schedule_tab)
-
-    def _generation_failed(self, message):
-        self._active_worker = None
-        self.generate_btn.setEnabled(True)
-        QMessageBox.critical(self, "Generation failed", message)
-        self.banner.setText("Generation failed.")
-
-    def render_schedule(self):
-        ds = self.service.load_workspace()
-        subjects = {s.id: s.name for s in ds.subjects}
-        faculty = {f.id: f.name for f in ds.faculty}
-        cohorts = {c.id: c.name for c in ds.cohorts}
-        slots = {s.id: s for s in ds.time_slots}
-        self.schedule_table.setRowCount(0)
-        rows = []
-        for session in self.current_sessions:
-            for slot_id in session.slot_ids:
-                slot = slots.get(slot_id)
-                rows.append((session.day, slot.slot_order if slot else 0, slot.label if slot else "", f"{slot.start_time:%H:%M}–{slot.end_time:%H:%M}" if slot else "", subjects.get(session.subject_id, session.title or "Event"), faculty.get(session.faculty_id, "—"), cohorts.get(session.cohort_id, "—")))
-        rows.sort(key=lambda x: (x[0], x[1]))
-        for day, order, label, timing, subject, teacher, cohort in rows:
-            row = self.schedule_table.rowCount()
-            self.schedule_table.insertRow(row)
-            for col, value in enumerate((day, label, timing, subject, teacher, cohort)):
-                self.schedule_table.setItem(row, col, QTableWidgetItem(value))
-        self.schedule_summary.setText(f"{len(self.current_sessions)} sessions · {len(rows)} occupied periods")
-
-    def export_html(self):
-        if not self.current_sessions:
-            QMessageBox.information(self, "Export", "Generate a timetable first.")
+        if QMessageBox.question(
+            self,
+            "Clear assignments",
+            f"Remove all {curr} subjects assigned to {self.assign_faculty.currentText()}?",
+        ) != QMessageBox.Yes:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export timetable", "timetable.html", "HTML files (*.html)")
-        if not path:
-            return
-        ds = self.service.load_workspace()
-        term = ds.terms[0] if ds.terms else None
-        subjects = {s.id: s.name for s in ds.subjects}
-        faculty = {f.id: f.name for f in ds.faculty}
-        rows = []
-        for session in self.current_sessions:
-            subj = subjects.get(session.subject_id, session.title or "Event")
-            teacher = faculty.get(session.faculty_id, "")
-            periods = ", ".join(str(sid) for sid in session.slot_ids)
-            rows.append(f"<tr><td>{session.day}</td><td>{periods}</td><td>{subj}</td><td>{teacher}</td></tr>")
-        title = (term.program + " · " + term.name) if term else "College timetable"
-        html = "<!doctype html><html><head><meta charset='utf-8'><title>Timetable</title><style>body{font:15px Segoe UI,Arial;margin:40px;color:#17243a}table{border-collapse:collapse;width:100%}th,td{padding:12px;border-bottom:1px solid #e5eaf2;text-align:left}th{background:#eef2ff}</style></head><body><h1>" + title + "</h1><table><tr><th>Day</th><th>Periods</th><th>Subject</th><th>Faculty</th></tr>" + "".join(rows) + "</table></body></html>"
-        Path(path).write_text(html, encoding="utf-8")
-        QMessageBox.information(self, "Export", f"Saved timetable to:\n{path}")
-
+        self._draft_checked = {(c, code) for c, code in self._draft_checked if c != curr}
+        self.save_faculty_assignments()
 
 class QuestionPaperPage(QWidget):
     """3-stage Exam Paper Generator: inputs -> selected syllabus summary -> question paper."""
@@ -1822,7 +2415,7 @@ class COMarksEntryPage(QWidget):
         bar.addWidget(self.open_exam_btn)
         bar.addWidget(self.delete_exam_btn)
         bar.addStretch()
-        bar.addWidget(self.recorded_count_label)
+        bar.addWidget(self.recorded_count_label, 0, Qt.AlignVCenter)
         rec_box.addLayout(bar)
 
         self.empty_recorded_hint = QLabel(

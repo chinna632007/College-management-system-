@@ -68,26 +68,27 @@ class TestCMSWindow(unittest.TestCase):
         timetable_buttons = self.window.pages["timetable"].findChildren(QPushButton)
         self.assertTrue(
             any(
-                button.accessibleName() == "Add subject" and not button.icon().isNull()
+                button.accessibleName() == "Add faculty" and not button.icon().isNull()
                 for button in timetable_buttons
             )
         )
 
-    def test_timetable_spinboxes_show_plus_minus_and_dropdown_arrows(self):
+    def test_timetable_keeps_faculty_and_subject_assignments_only(self):
         timetable = self.window.pages["timetable"]
-        for spinbox in (
-            timetable.subject_periods,
-            timetable.subject_length,
-            timetable.staff_max,
-            timetable.periods,
-            timetable.break_after,
+        self.assertEqual(timetable.tabs.count(), 4)
+        self.assertFalse(hasattr(timetable, "staff_email"))
+        self.assertFalse(hasattr(timetable, "subject_periods"))
+        self.assertIsInstance(timetable.staff_max, SymbolSpinBox)
+        self.assertEqual(
+            timetable.staff_max.buttonSymbols(),
+            QAbstractSpinBox.ButtonSymbols.PlusMinus,
+        )
+        for combo in (
+            timetable.assign_curriculum,
+            timetable.assign_semester,
+            timetable.assign_faculty,
         ):
-            self.assertIsInstance(spinbox, SymbolSpinBox)
-            self.assertEqual(
-                spinbox.buttonSymbols(),
-                QAbstractSpinBox.ButtonSymbols.PlusMinus,
-            )
-        self.assertIsInstance(timetable.subject_room, SymbolComboBox)
+            self.assertIsInstance(combo, SymbolComboBox)
         self.assertIn("QComboBox::down-arrow", self.app.styleSheet())
         self.assertEqual(
             timetable.palette().color(timetable.backgroundRole()).name(),

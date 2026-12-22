@@ -117,6 +117,15 @@ def ensure_master_tables(conn: sqlite3.Connection | None = None) -> None:
                 is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
             );
 
+            CREATE TABLE IF NOT EXISTS faculty_subjects (
+                staff_id TEXT NOT NULL,
+                curriculum TEXT NOT NULL,
+                subject_code TEXT NOT NULL,
+                PRIMARY KEY (staff_id, curriculum, subject_code),
+                FOREIGN KEY (staff_id) REFERENCES staff(staff_id) ON DELETE CASCADE,
+                FOREIGN KEY (curriculum, subject_code) REFERENCES subjects(curriculum, subject_code) ON DELETE CASCADE
+            );
+
             CREATE TABLE IF NOT EXISTS subjects (
                 curriculum TEXT NOT NULL,
                 subject_code TEXT NOT NULL,
@@ -124,6 +133,7 @@ def ensure_master_tables(conn: sqlite3.Connection | None = None) -> None:
                 semester INTEGER NOT NULL CHECK (semester BETWEEN 1 AND 6),
                 course_name TEXT NOT NULL,
                 programming_language TEXT NOT NULL DEFAULT '',
+                weekly_periods INTEGER NOT NULL DEFAULT 4 CHECK (weekly_periods >= 1),
                 PRIMARY KEY (curriculum, subject_code),
                 FOREIGN KEY (curriculum) REFERENCES curriculums(curriculum)
             );
