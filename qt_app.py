@@ -1492,16 +1492,22 @@ class _StudentMarksDialog(QDialog):
         root.addWidget(sub)
 
         columns = QHBoxLayout()
-        columns.setSpacing(18)
-        sec_a = QFormLayout()
-        sec_a.setSpacing(8)
-        sec_b = QFormLayout()
-        sec_b.setSpacing(8)
+        columns.setSpacing(14)
 
+        sec_a_box = QFrame(self)
+        sec_a_box.setObjectName("DialogPanel")
+        sec_a = QFormLayout(sec_a_box)
+        sec_a.setContentsMargins(14, 12, 14, 12)
+        sec_a.setSpacing(8)
         sec_a_title = QLabel("Section A (16 marks)")
         sec_a_title.setObjectName("DialogSection")
         sec_a.addRow(sec_a_title)
 
+        sec_b_box = QFrame(self)
+        sec_b_box.setObjectName("DialogPanel")
+        sec_b = QFormLayout(sec_b_box)
+        sec_b.setContentsMargins(14, 12, 14, 12)
+        sec_b.setSpacing(8)
         sec_b_title = QLabel("Section B (24 marks · OR pairs)")
         sec_b_title.setObjectName("DialogSection")
         sec_b.addRow(sec_b_title)
@@ -1519,14 +1525,17 @@ class _StudentMarksDialog(QDialog):
             else:
                 sec_b.addRow(lbl, field)
 
-        columns.addLayout(sec_a, 1)
-        columns.addLayout(sec_b, 1)
+        columns.addWidget(sec_a_box, 1)
+        columns.addWidget(sec_b_box, 1)
         root.addLayout(columns)
 
         extra_columns = QHBoxLayout()
-        extra_columns.setSpacing(18)
+        extra_columns.setSpacing(14)
 
-        assign_form = QFormLayout()
+        assign_box = QFrame(self)
+        assign_box.setObjectName("DialogPanel")
+        assign_form = QFormLayout(assign_box)
+        assign_form.setContentsMargins(14, 12, 14, 12)
         assign_form.setSpacing(8)
         assign_title = QLabel(f"Assignments ({format_mark(ASSIGNMENT_MAX_MARKS)}m each)")
         assign_title.setObjectName("DialogSection")
@@ -1542,7 +1551,10 @@ class _StudentMarksDialog(QDialog):
             lbl.setObjectName("FieldLabel")
             assign_form.addRow(lbl, field)
 
-        ec_form = QFormLayout()
+        ec_box = QFrame(self)
+        ec_box.setObjectName("DialogPanel")
+        ec_form = QFormLayout(ec_box)
+        ec_form.setContentsMargins(14, 12, 14, 12)
         ec_form.setSpacing(8)
         ec_title = QLabel("Extra curricular (common)")
         ec_title.setObjectName("DialogSection")
@@ -1560,8 +1572,8 @@ class _StudentMarksDialog(QDialog):
         ec_form.addRow(ec1_lbl, self.ec1_input)
         ec_form.addRow(ec2_lbl, self.ec2_input)
 
-        extra_columns.addLayout(assign_form, 1)
-        extra_columns.addLayout(ec_form, 1)
+        extra_columns.addWidget(assign_box, 1)
+        extra_columns.addWidget(ec_box, 1)
         root.addLayout(extra_columns)
 
         actions = QHBoxLayout()
@@ -1659,16 +1671,22 @@ class _COFormatDialog(QDialog):
         root.addWidget(sub)
 
         columns = QHBoxLayout()
-        columns.setSpacing(18)
-        sec_a = QFormLayout()
-        sec_a.setSpacing(8)
-        sec_b = QFormLayout()
-        sec_b.setSpacing(8)
+        columns.setSpacing(14)
 
+        sec_a_box = QFrame(self)
+        sec_a_box.setObjectName("DialogPanel")
+        sec_a = QFormLayout(sec_a_box)
+        sec_a.setContentsMargins(14, 12, 14, 12)
+        sec_a.setSpacing(8)
         sec_a_title = QLabel("Section A (16 marks)")
         sec_a_title.setObjectName("DialogSection")
         sec_a.addRow(sec_a_title)
 
+        sec_b_box = QFrame(self)
+        sec_b_box.setObjectName("DialogPanel")
+        sec_b = QFormLayout(sec_b_box)
+        sec_b.setContentsMargins(14, 12, 14, 12)
+        sec_b.setSpacing(8)
         sec_b_title = QLabel("Section B (24 marks · OR pairs)")
         sec_b_title.setObjectName("DialogSection")
         sec_b.addRow(sec_b_title)
@@ -1687,8 +1705,8 @@ class _COFormatDialog(QDialog):
             else:
                 sec_b.addRow(lbl, combo)
 
-        columns.addLayout(sec_a, 1)
-        columns.addLayout(sec_b, 1)
+        columns.addWidget(sec_a_box, 1)
+        columns.addWidget(sec_b_box, 1)
         root.addLayout(columns)
 
         actions = QHBoxLayout()
@@ -1751,43 +1769,82 @@ class COMarksEntryPage(QWidget):
         root = QVBoxLayout(view)
         root.setContentsMargins(32, 24, 32, 24)
         root.setSpacing(14)
-        root.addWidget(
+
+        header_row = QHBoxLayout()
+        header_row.addWidget(
             heading(
                 "CO Marks Entry",
                 "Recorded mid papers are listed below. Add a new CO entry or open an existing paper to add more student marks.",
-            )
+            ),
+            1,
         )
+        self.add_co_entry_btn = make_button("Add CO Entry", True, "plus")
+        self.add_co_entry_btn.clicked.connect(self.open_add_co_entry)
+        header_row.addWidget(self.add_co_entry_btn, 0, Qt.AlignTop)
+        root.addLayout(header_row)
+
+        stats_row = QHBoxLayout()
+        stats_row.setSpacing(12)
+        self.stat_papers = QLabel("0 papers")
+        self.stat_students = QLabel("0 students")
+        self.stat_subjects = QLabel("0 subjects")
+        for caption, value_lbl, icon_name in (
+            ("RECORDED PAPERS", self.stat_papers, "document"),
+            ("STUDENT ENTRIES", self.stat_students, "chart"),
+            ("SUBJECTS COVERED", self.stat_subjects, "book"),
+        ):
+            stat_card, stat_box = card(view)
+            stat_box.setContentsMargins(16, 12, 16, 12)
+            row = QHBoxLayout()
+            row.setSpacing(12)
+            row.addWidget(_icon_badge(icon_name))
+            text_col = QVBoxLayout()
+            text_col.setSpacing(2)
+            cap = QLabel(caption)
+            cap.setObjectName("Breadcrumb")
+            value_lbl.setObjectName("ModuleTitle")
+            text_col.addWidget(cap)
+            text_col.addWidget(value_lbl)
+            row.addLayout(text_col, 1)
+            stat_box.addLayout(row)
+            stats_row.addWidget(stat_card, 1)
+        root.addLayout(stats_row)
 
         rec_card, rec_box = card(view, "Recorded mid papers")
         bar = QHBoxLayout()
         bar.setSpacing(10)
-        self.add_co_entry_btn = make_button("Add CO Entry", True, "plus")
-        self.add_co_entry_btn.clicked.connect(self.open_add_co_entry)
         self.open_exam_btn = make_button("Open selected", icon_name="arrow-right")
         self.open_exam_btn.clicked.connect(self._open_selected_recorded_exam)
         self.delete_exam_btn = make_button("Delete selected", icon_name="trash")
         self.delete_exam_btn.clicked.connect(self.delete_selected_exam)
         self.recorded_count_label = QLabel("0 recorded paper(s)")
-        self.recorded_count_label.setObjectName("Muted")
-        bar.addWidget(self.add_co_entry_btn)
+        self.recorded_count_label.setObjectName("TopbarHint")
         bar.addWidget(self.open_exam_btn)
         bar.addWidget(self.delete_exam_btn)
         bar.addStretch()
         bar.addWidget(self.recorded_count_label)
         rec_box.addLayout(bar)
 
+        self.empty_recorded_hint = QLabel(
+            "No mid papers recorded yet. Click 'Add CO Entry' above to configure a CO format and start entering marks."
+        )
+        self.empty_recorded_hint.setObjectName("EmptyHint")
+        self.empty_recorded_hint.setWordWrap(True)
+        rec_box.addWidget(self.empty_recorded_hint)
+
         self.recorded_table = QTableWidget(0, 6)
         self.recorded_table.setHorizontalHeaderLabels(
             ["Academic year", "Semester", "Shift", "Subject", "Mid exam", "Students"]
         )
         self.recorded_table.verticalHeader().hide()
-        self.recorded_table.verticalHeader().setDefaultSectionSize(40)
+        self.recorded_table.verticalHeader().setDefaultSectionSize(42)
         self.recorded_table.setShowGrid(True)
         self.recorded_table.setAlternatingRowColors(True)
         self.recorded_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.recorded_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.recorded_table.setMinimumHeight(280)
+        self.recorded_table.setMinimumHeight(260)
         r_header = self.recorded_table.horizontalHeader()
+        r_header.setMinimumHeight(38)
         r_header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         r_header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         r_header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
@@ -1820,7 +1877,7 @@ class COMarksEntryPage(QWidget):
         header_row.addWidget(self.back_btn, 0, Qt.AlignTop)
         root.addLayout(header_row)
 
-        ctx_card, ctx_box = card(view, "Exam selection")
+        ctx_card, ctx_box = card(view, "1. Exam selection")
         ctx_grid = QGridLayout()
         ctx_grid.setHorizontalSpacing(12)
         ctx_grid.setVerticalSpacing(6)
@@ -1858,33 +1915,68 @@ class COMarksEntryPage(QWidget):
         ctx_grid.setColumnStretch(3, 2)
         ctx_grid.setColumnStretch(4, 1)
         ctx_box.addLayout(ctx_grid)
+
+        hint_row = QHBoxLayout()
+        hint_row.setSpacing(10)
         self.syllabus_hint = QLabel("")
-        self.syllabus_hint.setObjectName("Muted")
+        self.syllabus_hint.setObjectName("MetricLine")
         self.syllabus_hint.setWordWrap(True)
-        ctx_box.addWidget(self.syllabus_hint)
+        self.assign_badge = QLabel("3 ASSIGNMENTS · 5M EACH")
+        self.assign_badge.setObjectName("TopbarHint")
+        hint_row.addWidget(self.syllabus_hint, 1)
+        hint_row.addWidget(self.assign_badge)
+        ctx_box.addLayout(hint_row)
         root.addWidget(ctx_card)
 
-        co_card, co_box = card(view, "Question CO format (40-mark mid paper)")
-        co_row = QHBoxLayout()
-        co_row.setSpacing(14)
-        self.co_summary = QLabel("")
-        self.co_summary.setObjectName("MetricLine")
-        self.co_summary.setWordWrap(True)
-        self.edit_co_btn = make_button("Set CO format", icon_name="target")
+        co_card, co_box = card(view)
+        co_hdr = QHBoxLayout()
+        co_title = QLabel("2. Question CO format (40-mark mid paper)")
+        co_title.setObjectName("CardTitle")
+        self.co_status_pill = QLabel("REQUIRED")
+        self.co_status_pill.setObjectName("CoPillWarn")
+        self.edit_co_btn = make_button("Set CO format", True, "target")
         self.edit_co_btn.clicked.connect(self.edit_co_format)
-        co_row.addWidget(self.co_summary, 1)
-        co_row.addWidget(self.edit_co_btn)
-        co_box.addLayout(co_row)
+        co_hdr.addWidget(co_title)
+        co_hdr.addSpacing(8)
+        co_hdr.addWidget(self.co_status_pill)
+        co_hdr.addStretch()
+        co_hdr.addWidget(self.edit_co_btn)
+        co_box.addLayout(co_hdr)
+
+        self.co_summary = QLabel("")
+        self.co_summary.setObjectName("WarnBanner")
+        self.co_summary.setWordWrap(True)
+        co_box.addWidget(self.co_summary)
         root.addWidget(co_card)
 
-        marks_card, marks_box = card(view, "Student marks by PIN")
+        marks_card, marks_box = card(view)
+        marks_hdr = QHBoxLayout()
+        marks_title = QLabel("3. Student marks by PIN")
+        marks_title.setObjectName("CardTitle")
+        self.exam_status = QLabel("Ready")
+        self.exam_status.setObjectName("TopbarHint")
+        legend_total = QLabel("Total / 40")
+        legend_total.setStyleSheet("color:#1E3A8A;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:5px;padding:2px 7px;font-size:7.5pt;font-weight:700;")
+        legend_assign = QLabel("Assignments / 5")
+        legend_assign.setStyleSheet("color:#166534;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:5px;padding:2px 7px;font-size:7.5pt;font-weight:700;")
+        legend_ec = QLabel("EC1–EC2 (common)")
+        legend_ec.setStyleSheet("color:#854D0E;background:#FEFCE8;border:1px solid #FDE68A;border-radius:5px;padding:2px 7px;font-size:7.5pt;font-weight:700;")
+        marks_hdr.addWidget(marks_title)
+        marks_hdr.addSpacing(8)
+        marks_hdr.addWidget(self.exam_status)
+        marks_hdr.addStretch()
+        marks_hdr.addWidget(legend_total)
+        marks_hdr.addWidget(legend_assign)
+        marks_hdr.addWidget(legend_ec)
+        marks_box.addLayout(marks_hdr)
+
         bar = QHBoxLayout()
         bar.setSpacing(10)
         self.pin_input = QLineEdit()
         self.pin_input.setPlaceholderText("PIN (e.g. 23001-CM-001)")
         self.pin_input.setMaximumWidth(210)
         self.pin_input.returnPressed.connect(self.add_student)
-        self.add_student_btn = make_button("Add student", True, "plus")
+        self.add_student_btn = make_button("Add student", False, "plus")
         self.add_student_btn.clicked.connect(self.add_student)
         self.edit_student_btn = make_button("Edit selected", icon_name="document")
         self.edit_student_btn.clicked.connect(self.edit_selected_student)
@@ -1892,14 +1984,11 @@ class COMarksEntryPage(QWidget):
         self.delete_student_btn.clicked.connect(self.delete_selected_student)
         self.export_csv_btn = make_button("Export CSV", icon_name="export")
         self.export_csv_btn.clicked.connect(self.export_csv)
-        self.exam_status = QLabel("Ready")
-        self.exam_status.setObjectName("Muted")
         bar.addWidget(self.pin_input)
         bar.addWidget(self.add_student_btn)
         bar.addWidget(self.edit_student_btn)
         bar.addWidget(self.delete_student_btn)
         bar.addStretch()
-        bar.addWidget(self.exam_status)
         bar.addWidget(self.export_csv_btn)
         marks_box.addLayout(bar)
 
@@ -1951,6 +2040,12 @@ class COMarksEntryPage(QWidget):
                     font.setBold(True)
                     item.setFont(font)
                 self.recorded_table.setItem(row, col, item)
+        total_students = sum(rec.student_count for rec in self._recorded_exams)
+        unique_subjects = len({rec.subject_code for rec in self._recorded_exams})
+        self.stat_papers.setText(f"{len(self._recorded_exams)}")
+        self.stat_students.setText(f"{total_students}")
+        self.stat_subjects.setText(f"{unique_subjects}")
+        self.empty_recorded_hint.setVisible(not self._recorded_exams)
         self.recorded_count_label.setText(f"{len(self._recorded_exams)} recorded paper(s)")
 
     def show_recorded_list(self) -> None:
@@ -2065,14 +2160,50 @@ class COMarksEntryPage(QWidget):
     def current_question_cos(self) -> dict[str, str]:
         return dict(self._question_cos)
 
+    def _set_button_primary(self, button: QPushButton, primary: bool, icon_name: str) -> None:
+        button.setProperty("primary", primary)
+        button.setIcon(make_icon(icon_name, "#FFFFFF" if primary else "#3152D8"))
+        button.style().unpolish(button)
+        button.style().polish(button)
+
     def _refresh_co_summary(self) -> None:
         if not self._co_format_set:
+            self.co_status_pill.setText("REQUIRED")
+            self.co_status_pill.setObjectName("CoPillWarn")
+            self.co_status_pill.style().unpolish(self.co_status_pill)
+            self.co_status_pill.style().polish(self.co_status_pill)
+            self.co_summary.setObjectName("WarnBanner")
+            self.co_summary.style().unpolish(self.co_summary)
+            self.co_summary.style().polish(self.co_summary)
             self.co_summary.setText(
                 "CO format not set yet — click 'Set CO format' before adding student marks."
             )
+            self.edit_co_btn.setText("Set CO format")
+            self._set_button_primary(self.edit_co_btn, True, "target")
+            self._set_button_primary(self.add_student_btn, False, "plus")
             return
-        parts = [f"{q.label}: {self._question_cos[q.key]}" for q in MID_PAPER_QUESTIONS]
-        self.co_summary.setText("  ·  ".join(parts))
+
+        self.co_status_pill.setText("FORMAT SET")
+        self.co_status_pill.setObjectName("StatusPill")
+        self.co_status_pill.style().unpolish(self.co_status_pill)
+        self.co_status_pill.style().polish(self.co_status_pill)
+        self.co_summary.setObjectName("MetricLine")
+        self.co_summary.style().unpolish(self.co_summary)
+        self.co_summary.style().polish(self.co_summary)
+        sec_a = "  ·  ".join(
+            f"{q.label}: {self._question_cos[q.key]}"
+            for q in MID_PAPER_QUESTIONS
+            if q.section == "A"
+        )
+        sec_b = "  ·  ".join(
+            f"{q.label}: {self._question_cos[q.key]}"
+            for q in MID_PAPER_QUESTIONS
+            if q.section == "B"
+        )
+        self.co_summary.setText(f"Section A — {sec_a}\nSection B — {sec_b}")
+        self.edit_co_btn.setText("Edit CO format")
+        self._set_button_primary(self.edit_co_btn, False, "target")
+        self._set_button_primary(self.add_student_btn, True, "plus")
 
     def _load_exam_data(self, *_args):
         key = self._exam_key()
@@ -2096,15 +2227,21 @@ class COMarksEntryPage(QWidget):
             else:
                 self.exam_status.setText("No students recorded yet")
             syllabus_rows = list_exam_syllabus(key[3], key[4])
+            self.assign_badge.setText(f"{self._assignment_count} ASSIGNMENTS · 5M EACH")
             if syllabus_rows:
                 entry = syllabus_rows[0]
-                ch = f"  ·  Chapters {entry.chapter_numbers}" if entry.chapter_numbers else ""
+                has_chapters_text = "chapter" in entry.syllabus_scope.casefold()
+                ch = (
+                    f"  ·  Chapters {entry.chapter_numbers}"
+                    if entry.chapter_numbers and not has_chapters_text
+                    else ""
+                )
                 self.syllabus_hint.setText(
-                    f"Syllabus ({entry.exam_name}): {entry.syllabus_scope}{ch}  ·  {self._assignment_count} assignment(s) (5m each)"
+                    f"Syllabus ({entry.exam_name}): {entry.syllabus_scope}{ch}"
                 )
             else:
                 self.syllabus_hint.setText(
-                    f"{self._assignment_count} assignment(s) (5m each)"
+                    "No unit-test syllabus range recorded for this exam."
                 )
         finally:
             self._loading = False
@@ -2160,7 +2297,8 @@ class COMarksEntryPage(QWidget):
         self.marks_table.setHorizontalHeaderLabels(headers)
 
         header = self.marks_table.horizontalHeader()
-        header.setMinimumSectionSize(42)
+        header.setMinimumHeight(46)
+        header.setMinimumSectionSize(44)
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         for col in range(1, len(headers)):
             header.setSectionResizeMode(col, QHeaderView.Stretch)
@@ -2748,32 +2886,35 @@ def apply_theme(app: QApplication):
         QPushButton#NavButton:checked { color: #FFFFFF; background: #263E63; border: 1px solid #35527E; border-left: 3px solid #6085FF; padding-left: 10px; font-weight: 700; }
         #DbStatus { color: #CBD5E1; background: #1B2C44; border: 1px solid #2B3F5C; border-radius: 8px; padding: 10px 12px; font-size: 8pt; }
         #DbStatus[connected="true"] { color: #6EE7B7; }
-        #Topbar { background: #FFFFFF; border-bottom: 1px solid #D8E1EC; }
+        #Topbar { background: #FFFFFF; border-bottom: 1.5px solid #BFCEDA; }
         #Breadcrumb { color: #5B6B82; font-size: 8pt; font-weight: 800; letter-spacing: 1.1px; }
-        #TopbarHint { color: #5B6B82; background: #F1F5F9; border: 1px solid #D8E1EC; border-radius: 6px; padding: 3px 9px; font-size: 7.5pt; font-weight: 700; letter-spacing: 0.6px; }
+        #TopbarHint { color: #334155; background: #F1F5F9; border: 1px solid #BFCEDA; border-radius: 6px; padding: 3px 9px; font-size: 7.5pt; font-weight: 700; letter-spacing: 0.6px; }
         #PageTitle { color: #182436; font-size: 21pt; font-weight: 800; letter-spacing: -0.4px; }
         #PageSubtitle, #Muted { color: #5B6B82; font-size: 9.5pt; }
         #SectionTitle { color: #182436; font-size: 11.5pt; font-weight: 750; }
-        QFrame#Card { background: #FFFFFF; border: 1px solid #D0DBE8; border-radius: 12px; }
+        QFrame#Card { background: #FFFFFF; border: 1.5px solid #B8C7D9; border-bottom: 2px solid #A4B6CC; border-radius: 12px; }
         #CardTitle { color: #1E293B; font-size: 11pt; font-weight: 750; }
-        #DialogSection { color: #1E293B; background: #F1F5F9; border: 1px solid #E2E8F0; border-radius: 7px; padding: 6px 10px; font-size: 9.5pt; font-weight: 750; }
-        #IconBadge { background: #EEF2FF; border: 1px solid #D7E0FB; border-radius: 9px; min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px; }
+        #DialogPanel { background: #F8FAFC; border: 1.5px solid #C3D0E0; border-radius: 10px; }
+        #DialogSection { color: #1E293B; background: #E6EDF5; border: 1px solid #C3D0E0; border-radius: 6px; padding: 5px 10px; font-size: 9pt; font-weight: 750; }
+        #CoPillWarn { color: #9A3412; background: #FFEDD5; border: 1px solid #F59E0B; border-radius: 6px; padding: 3px 8px; font-size: 7.5pt; font-weight: 800; letter-spacing: 0.6px; }
+        #WarnBanner { color: #9A3412; background: #FFF7ED; border: 1.5px solid #FDBA74; border-radius: 8px; padding: 9px 13px; font-size: 9pt; font-weight: 600; }
+        #IconBadge { background: #EEF2FF; border: 1px solid #C7D4F8; border-radius: 9px; min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px; }
         #ModuleTitle { color: #182436; font-size: 13pt; font-weight: 800; }
-        #MetricLine { color: #334155; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 8px 12px; font-size: 9pt; font-weight: 600; }
-        #StatusPill { color: #0E7C6B; background: #E3F5F1; border: 1px solid #B6E3DA; border-radius: 6px; padding: 3px 8px; font-size: 7.5pt; font-weight: 800; letter-spacing: 0.6px; }
-        #PlannedItem { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 9px; }
+        #MetricLine { color: #334155; background: #F8FAFC; border: 1px solid #C3D0E0; border-radius: 8px; padding: 8px 12px; font-size: 9pt; font-weight: 600; }
+        #StatusPill { color: #0E7C6B; background: #E3F5F1; border: 1px solid #8FD1C4; border-radius: 6px; padding: 3px 8px; font-size: 7.5pt; font-weight: 800; letter-spacing: 0.6px; }
+        #PlannedItem { background: #F8FAFC; border: 1px solid #C3D0E0; border-radius: 9px; }
         #PlannedTitle { color: #1E293B; font-size: 10pt; font-weight: 700; }
-        #PlannedPill { color: #9A6700; background: #FEF5E7; border: 1px solid #F7DFB2; border-radius: 6px; padding: 2px 7px; font-size: 7pt; font-weight: 800; letter-spacing: 0.5px; }
-        #InfoBanner { color: #0E6255; background: #E6F6F2; border: 1px solid #BCE5DC; border-radius: 8px; padding: 9px 13px; font-size: 9pt; font-weight: 600; }
-        #EmptyHint { color: #5B6B82; background: #F8FAFC; border: 1px dashed #CBD5E1; border-radius: 8px; padding: 10px 12px; font-size: 9pt; }
+        #PlannedPill { color: #9A6700; background: #FEF5E7; border: 1px solid #EBCB8B; border-radius: 6px; padding: 2px 7px; font-size: 7pt; font-weight: 800; letter-spacing: 0.5px; }
+        #InfoBanner { color: #0E6255; background: #E6F6F2; border: 1.5px solid #9AD6CA; border-radius: 8px; padding: 9px 13px; font-size: 9pt; font-weight: 600; }
+        #EmptyHint { color: #5B6B82; background: #F8FAFC; border: 1.5px dashed #B0C1D4; border-radius: 8px; padding: 10px 12px; font-size: 9pt; }
         #FieldLabel { color: #334155; font-size: 8.5pt; font-weight: 700; }
-        QLineEdit, QComboBox, QSpinBox, QPlainTextEdit { background: #FFFFFF; color: #182436; border: 1px solid #C9D5E2; border-radius: 8px; padding: 7px 10px; selection-background-color: #DBE4FF; selection-color: #1E3A8A; min-height: 20px; }
+        QLineEdit, QComboBox, QSpinBox, QPlainTextEdit { background: #FFFFFF; color: #182436; border: 1.5px solid #B6C5D7; border-radius: 8px; padding: 7px 10px; selection-background-color: #DBE4FF; selection-color: #1E3A8A; min-height: 20px; }
         QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QPlainTextEdit:hover { border-color: #8EA5BC; }
         QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus { border: 1px solid #3152D8; background: #FFFFFF; }
-        QTableWidget#AddedTopics { background: #FFFFFF; color: #182436; border: 1px solid #D8E1EC; border-radius: 8px; outline: 0; }
-        QTableWidget#AddedTopics::item { background: #FFFFFF; padding: 6px 8px; border-bottom: 1px solid #E7EDF3; }
-        QTableWidget#AddedTopics::item:selected { background: #EEF2FF; color: #1E3A8A; }
-        QTextBrowser#PaperPreview { background: #EEF3F8; color: #182436; border: 1px solid #D8E1EC; border-radius: 8px; padding: 4px; selection-background-color: #DBE4FF; selection-color: #1E3A8A; }
+        QTableWidget#AddedTopics { background: #FFFFFF; color: #182436; border: 1.5px solid #AEBFD3; border-radius: 8px; outline: 0; }
+        QTableWidget#AddedTopics::item { background: #FFFFFF; padding: 6px 8px; border-bottom: 1px solid #CFD9E6; }
+        QTableWidget#AddedTopics::item:selected { background: #D7E5FF; color: #142239; }
+        QTextBrowser#PaperPreview { background: #EEF3F8; color: #182436; border: 1.5px solid #B8C7D9; border-radius: 8px; padding: 4px; selection-background-color: #DBE4FF; selection-color: #1E3A8A; }
         QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 32px; background: #F4F7FA; border-left: 1px solid #D8E1EC; border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
         QComboBox::down-arrow { image: none; width: 0; height: 0; }
         QSpinBox, QDoubleSpinBox { padding-right: 34px; }
@@ -2782,7 +2923,7 @@ def apply_theme(app: QApplication):
         QSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover { background: #E6ECF4; }
         QSpinBox::up-button:pressed, QSpinBox::down-button:pressed, QDoubleSpinBox::up-button:pressed, QDoubleSpinBox::down-button:pressed { background: #D8E2EE; }
         QComboBox QAbstractItemView { background: #FFFFFF; color: #182436; border: 1px solid #C9D5E2; selection-background-color: #EEF2FF; selection-color: #1E3A8A; padding: 4px; }
-        QPushButton, QPushButton#ActionButton { color: #334155; background-color: #F4F7FA; border: 1px solid #CFD9E5; border-radius: 8px; padding: 8px 14px; font-weight: 700; min-height: 20px; }
+        QPushButton, QPushButton#ActionButton { color: #334155; background-color: #F4F7FA; border: 1.5px solid #B8C7D9; border-radius: 8px; padding: 8px 14px; font-weight: 700; min-height: 20px; }
         QPushButton:hover, QPushButton#ActionButton:hover { color: #182436; background-color: #E8EEF5; border-color: #B4C3D4; }
         QPushButton:pressed, QPushButton#ActionButton:pressed { color: #182436; background-color: #DCE5F0; }
         QPushButton[primary="true"], QPushButton#ActionButton[primary="true"] { color: #FFFFFF; background-color: #3152D8; border: 1px solid #3152D8; font-weight: 750; }
@@ -2798,13 +2939,16 @@ def apply_theme(app: QApplication):
         QTabBar::tab { color: #5B6B82; background: transparent; padding: 8px 15px; margin-right: 6px; border: 1px solid transparent; border-radius: 8px; font-weight: 700; }
         QTabBar::tab:hover { color: #182436; background: #E4ECF4; }
         QTabBar::tab:selected { color: #3152D8; background: #FFFFFF; border: 1px solid #C9D5E2; }
-        QTableWidget { background: #FFFFFF; alternate-background-color: #F1F5F9; color: #182436; border: 1px solid #C5D2E0; border-radius: 10px; gridline-color: #D5DFEA; selection-background-color: #DBEAFE; selection-color: #1E3A8A; outline: 0; }
-        QTableWidget::item { min-height: 32px; padding: 6px 10px; border-bottom: 1px solid #D5DFEA; }
-        QTableWidget::item:hover { background: #EEF2FF; }
-        QTableWidget::item:selected { background: #DBEAFE; color: #1E3A8A; }
-        QTableWidget#MarksTable::item { padding: 4px 5px; }
-        QHeaderView { border: 0; }
-        QHeaderView::section { color: #1E293B; background: #E2E8F0; border: 0; border-right: 1px solid #CBD5E1; border-bottom: 2px solid #94A3B8; padding: 8px 6px; font-size: 9pt; font-weight: 750; }
+        QTableWidget#MarksTable { border: 1.5px solid #AEBFD3; }
+        QTableWidget#MarksTable::item { padding: 4px 5px; border-bottom: 1px solid #CFD9E6; border-right: 1px solid #DCE4EE; }
+        QTableWidget { background: #FFFFFF; alternate-background-color: #F4F7FB; color: #182436; border: 1.5px solid #AEBFD3; border-radius: 8px; gridline-color: #CBD6E4; selection-background-color: #D7E5FF; selection-color: #142239; outline: 0; }
+        QTableWidget::item { min-height: 34px; padding: 6px 10px; border-bottom: 1px solid #CFD9E6; }
+        QTableWidget::item:hover { background: #E9F0FF; }
+        QTableWidget::item:selected { background: #D7E5FF; color: #142239; }
+        QTableCornerButton::section { background: #E7EEF6; border: 0; border-right: 1px solid #C6D3E2; border-bottom: 2px solid #8FA4BE; }
+        QHeaderView { background: #E7EEF6; border: 0; }
+        QHeaderView::section { color: #142239; background: #E7EEF6; border: 0; border-right: 1px solid #C6D3E2; border-bottom: 2px solid #8FA4BE; padding: 8px 6px; font-size: 9pt; font-weight: 750; }
+        QHeaderView::section:last { border-right: 0; }
         QScrollBar:vertical { background: #EEF3F8; width: 10px; margin: 2px; border-radius: 5px; }
         QScrollBar::handle:vertical { background: #BDCAD8; min-height: 28px; border-radius: 5px; }
         QScrollBar::handle:vertical:hover { background: #94A6BA; }
