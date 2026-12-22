@@ -1,6 +1,8 @@
 """Question-paper generation and question-bank module."""
 
 from .bank import (
+    ExamSyllabusEntry,
+    list_exam_syllabus,
     list_master_subjects,
     list_subject_chapters,
     list_subject_topics,
@@ -16,9 +18,11 @@ from .generator import (
 )
 
 __all__ = [
+    "ExamSyllabusEntry",
     "build_midterm_paper",
     "extract_pdf_text",
     "extract_topics",
+    "list_exam_syllabus",
     "list_master_subjects",
     "list_subject_chapters",
     "list_subject_topics",

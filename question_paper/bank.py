@@ -9,12 +9,12 @@ import random
 import re
 import sqlite3
 
-from db import get_connection
+from db import ensure_master_tables, get_connection
 from .chapters import CHAPTER_TOPIC_INDEXES, CHAPTER_TITLES
 
 _SEED_FILENAME = "question_bank_seed.json"
 _CATALOG_FILENAME = "dcme_subject_topics.json"
-_SCHEMA_VERSION = 8
+_SCHEMA_VERSION = 10
 _LEGACY_METADATA_TABLE = "cms_question_bank_metadata"
 _TABLE_RENAMES = (
     ("cms_question_bank_topics", "question_bank_topics"),
@@ -215,6 +215,18 @@ class MasterChapter:
     topic_ids: tuple[int, ...]
 
 
+@dataclass(frozen=True)
+class ExamSyllabusEntry:
+    subject_code: str
+    exam_name: str
+    syllabus_scope: str
+    lo_start: str
+    lo_end: str
+    chapter_numbers: str
+    topics_summary: str
+    source_page: int
+
+
 def parse_question_bank_topics(raw_topics: str) -> tuple[str, ...] | None:
     """Return exact numeric bank topic IDs, or None for ordinary free-text topics."""
     parts = [part.strip() for part in re.split(r"[,;\n]+", raw_topics) if part.strip()]
@@ -267,42 +279,10 @@ def _read_json_seed(filename: str, expected_keys: set[str]) -> dict:
 
 
 def _create_master_tables(connection: sqlite3.Connection) -> None:
+    ensure_master_tables(connection)
     connection.execute(
         """
-        CREATE TABLE subjects (
-            subject_code TEXT PRIMARY KEY,
-            subject_name TEXT NOT NULL,
-            semester INTEGER NOT NULL,
-            course_name TEXT NOT NULL,
-            curriculum TEXT NOT NULL,
-            programming_language TEXT NOT NULL DEFAULT ''
-        )
-        """
-    )
-    connection.execute(
-        """
-        CREATE TABLE subject_topics (
-            id INTEGER PRIMARY KEY,
-            subject_code TEXT NOT NULL,
-            topic_code TEXT,
-            topic_index TEXT NOT NULL,
-            topic_type TEXT NOT NULL CHECK(topic_type IN ('theory', 'lab')),
-            course_outcome TEXT,
-            parent_topic_code TEXT,
-            parent_topic_id INTEGER,
-            title TEXT NOT NULL,
-            sort_order INTEGER NOT NULL,
-            source_page INTEGER NOT NULL,
-            UNIQUE(subject_code, topic_code),
-            UNIQUE(subject_code, topic_index),
-            FOREIGN KEY(subject_code) REFERENCES subjects(subject_code),
-            FOREIGN KEY(parent_topic_id) REFERENCES subject_topics(id)
-        )
-        """
-    )
-    connection.execute(
-        """
-        CREATE TABLE question_bank_topic_map (
+        CREATE TABLE IF NOT EXISTS question_bank_topic_map (
             bank_topic_code TEXT NOT NULL,
             subject_code TEXT NOT NULL,
             topic_id INTEGER NOT NULL,
@@ -310,18 +290,49 @@ def _create_master_tables(connection: sqlite3.Connection) -> None:
                 CHECK(mapping_method IN ('code_match', 'content_match')),
             mapping_note TEXT,
             PRIMARY KEY(subject_code, bank_topic_code),
-            FOREIGN KEY(topic_id) REFERENCES subject_topics(id)
+            FOREIGN KEY(topic_id) REFERENCES topics(id)
         )
         """
     )
-    connection.execute(
-        "CREATE INDEX idx_subject_topics_order "
-        "ON subject_topics(subject_code, sort_order)"
-    )
-    connection.execute(
-        "CREATE INDEX idx_subject_topics_parent "
-        "ON subject_topics(parent_topic_id)"
-    )
+
+
+def _create_exam_syllabus_table(connection: sqlite3.Connection) -> None:
+    ensure_master_tables(connection)
+
+
+def _load_exam_syllabus(connection: sqlite3.Connection) -> None:
+    _create_exam_syllabus_table(connection)
+    catalog = _read_json_seed(_CATALOG_FILENAME, {"subjects", "topics", "source"})
+    entries = catalog.get("exam_syllabus", [])
+    connection.execute("DELETE FROM exam_syllabus")
+    if not entries:
+        return
+    for item in entries:
+        connection.execute(
+            """
+            INSERT OR IGNORE INTO exam_syllabus (
+                curriculum, subject_code, exam_type_id, syllabus_scope,
+                lo_start, lo_end, chapter_numbers, topics_summary, source_page
+            )
+            SELECT s.curriculum, s.subject_code, et.id, ?, ?, ?, ?, ?, ?
+            FROM subjects s
+            JOIN exam_types et
+              ON et.curriculum = s.curriculum
+             AND et.semester = s.semester
+             AND et.exam_name = ?
+            WHERE s.curriculum = 'C23' AND s.subject_code = ?
+            """,
+            (
+                item["syllabus_scope"],
+                item.get("lo_start", ""),
+                item.get("lo_end", ""),
+                item.get("chapter_numbers", ""),
+                item.get("topics_summary", ""),
+                int(item["source_page"]),
+                item["exam_name"],
+                item["subject_code"],
+            ),
+        )
     connection.execute(
         "CREATE INDEX idx_question_bank_topic_map_topic "
         "ON question_bank_topic_map(subject_code, topic_id)"
@@ -415,20 +426,21 @@ def _validated_master_catalog() -> tuple[list[dict], list[dict]]:
 
 def _load_master_catalog(connection: sqlite3.Connection) -> None:
     subjects, topics = _validated_master_catalog()
+    curriculum_by_subject = {s["code"]: s["curriculum"] for s in subjects}
     connection.executemany(
         """
-        INSERT INTO subjects
-            (subject_code, subject_name, semester, course_name, curriculum,
+        INSERT OR IGNORE INTO subjects
+            (curriculum, subject_code, subject_name, semester, course_name,
              programming_language)
         VALUES (?, ?, ?, ?, ?, ?)
         """,
         (
             (
+                subject["curriculum"],
                 subject["code"],
                 subject["name"],
                 subject["semester"],
                 "Diploma in Computer Engineering (DCME)",
-                subject["curriculum"],
                 subject.get("programming_language", ""),
             )
             for subject in subjects
@@ -438,12 +450,13 @@ def _load_master_catalog(connection: sqlite3.Connection) -> None:
     for topic in topics:
         cursor = connection.execute(
             """
-            INSERT INTO subject_topics
-                (subject_code, topic_code, topic_index, topic_type,
+            INSERT INTO topics
+                (curriculum, subject_code, topic_code, topic_index, topic_type,
                  parent_topic_code, parent_topic_id, title, sort_order, source_page)
-            VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)
             """,
             (
+                curriculum_by_subject.get(topic["subject_code"], "C23"),
                 topic["subject_code"],
                 topic["topic_code"],
                 topic["topic_index"],
@@ -458,7 +471,7 @@ def _load_master_catalog(connection: sqlite3.Connection) -> None:
         parent_source_code = topic.get("parent_source_code")
         if parent_source_code is not None:
             connection.execute(
-                "UPDATE subject_topics SET parent_topic_code = ?, parent_topic_id = ? "
+                "UPDATE topics SET parent_topic_code = ?, parent_topic_id = ? "
                 "WHERE id = ?",
                 (
                     next(
@@ -678,10 +691,7 @@ def _refresh_master_catalog(
         "CREATE INDEX idx_subject_topics_order "
         "ON subject_topics(subject_code, sort_order)"
     )
-    connection.execute(
-        "CREATE INDEX idx_subject_topics_parent "
-        "ON subject_topics(parent_topic_id)"
-    )
+    _create_exam_syllabus_table(connection)
 
 
 def _populate_course_outcomes(connection: sqlite3.Connection) -> None:
@@ -689,7 +699,7 @@ def _populate_course_outcomes(connection: sqlite3.Connection) -> None:
         topics = connection.execute(
             """
             SELECT id, topic_index, parent_topic_id
-            FROM subject_topics
+            FROM topics
             WHERE subject_code = ?
             ORDER BY sort_order
             """,
@@ -699,7 +709,7 @@ def _populate_course_outcomes(connection: sqlite3.Connection) -> None:
         if explicit_indexes:
             for number, indexes in enumerate(explicit_indexes, start=1):
                 connection.executemany(
-                    "UPDATE subject_topics SET course_outcome = ? WHERE id = ?",
+                    "UPDATE topics SET course_outcome = ? WHERE id = ?",
                     (
                         (f"CO{number}", topic[0])
                         for topic in topics
@@ -731,13 +741,13 @@ def _populate_course_outcomes(connection: sqlite3.Connection) -> None:
                 member_roots = [roots[number - 1]]
             if member_roots:
                 connection.executemany(
-                    "UPDATE subject_topics SET course_outcome = ? WHERE id = ?",
+                    "UPDATE topics SET course_outcome = ? WHERE id = ?",
                     ((f"CO{number}", topic[0]) for topic in member_roots),
                 )
 
     known_subjects = set(CHAPTER_TITLES)
     subject_codes = connection.execute(
-        "SELECT DISTINCT subject_code FROM subject_topics"
+        "SELECT DISTINCT subject_code FROM topics"
     ).fetchall()
     for (subject_code,) in subject_codes:
         if subject_code in known_subjects:
@@ -745,7 +755,7 @@ def _populate_course_outcomes(connection: sqlite3.Connection) -> None:
         topics = connection.execute(
             """
             SELECT id, topic_index
-            FROM subject_topics
+            FROM topics
             WHERE subject_code = ? AND parent_topic_id IS NULL
             ORDER BY sort_order
             """,
@@ -753,7 +763,7 @@ def _populate_course_outcomes(connection: sqlite3.Connection) -> None:
         ).fetchall()
         if topics and all("." not in topic[1] for topic in topics):
             connection.executemany(
-                "UPDATE subject_topics SET course_outcome = ? WHERE id = ?",
+                "UPDATE topics SET course_outcome = ? WHERE id = ?",
                 (
                     (f"CO{number}", topic[0])
                     for number, topic in enumerate(topics, start=1)
@@ -775,7 +785,7 @@ def _map_question_bank_topics(
     java_topics = {
         row[1]: row[0]
         for row in connection.execute(
-            "SELECT id, sort_order FROM subject_topics WHERE subject_code = 'CM-404'"
+            "SELECT id, sort_order FROM topics WHERE subject_code = 'CM-404'"
         )
     }
     bank_topics = tuple(
@@ -908,7 +918,7 @@ def _initialize_question_bank(connection: sqlite3.Connection) -> None:
             ).fetchone()
             version = installed[0] if installed else 0
 
-        if version not in (0, 1, 2, 3, 4, 5, 6, 7, _SCHEMA_VERSION):
+        if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, _SCHEMA_VERSION):
             raise RuntimeError(f"Unsupported question bank schema version: {version}")
 
         _rename_legacy_tables(connection)
@@ -952,11 +962,8 @@ def _initialize_question_bank(connection: sqlite3.Connection) -> None:
             _create_master_tables(connection)
             _load_master_catalog(connection)
             _map_question_bank_topics(connection)
-        else:
-            _refresh_master_catalog(connection, version)
-        _populate_course_outcomes(connection)
-        if version not in (0, 1):
-            _map_question_bank_topics(connection, replace_existing=True)
+            _load_exam_syllabus(connection)
+            _populate_course_outcomes(connection)
         connection.execute("DELETE FROM question_bank_metadata")
         connection.execute(
             "INSERT INTO question_bank_metadata VALUES (?)", (_SCHEMA_VERSION,)
@@ -970,6 +977,7 @@ def _initialize_question_bank(connection: sqlite3.Connection) -> None:
         connection.commit()
         connection.execute("PRAGMA foreign_keys = ON")
         foreign_keys_disabled = False
+        ensure_master_tables(connection)
     except (RuntimeError, sqlite3.Error):
         if connection.in_transaction:
             connection.rollback()
@@ -1024,7 +1032,7 @@ def list_subject_topics(
             """
             SELECT id, topic_code, title, parent_topic_code, parent_topic_id,
                    sort_order, topic_index, topic_type, course_outcome
-            FROM subject_topics
+            FROM topics
             WHERE subject_code = ?
             ORDER BY sort_order
             """,
@@ -1147,7 +1155,7 @@ def select_question_bank_paper(
                 display_rows = connection.execute(
                     f"""
                     SELECT id, title
-                    FROM subject_topics
+                    FROM topics
                     WHERE subject_code = ? AND id IN ({placeholders})
                     ORDER BY sort_order
                     """,
@@ -1177,7 +1185,7 @@ def select_question_bank_paper(
                 known_sort_orders = {
                     row[1]: row[0]
                     for row in connection.execute(
-                        "SELECT id, sort_order FROM subject_topics "
+                        "SELECT id, sort_order FROM topics "
                         "WHERE subject_code = ?",
                         (normalized_subject,),
                     )
@@ -1199,7 +1207,7 @@ def select_question_bank_paper(
                 )
                 display_rows = connection.execute(
                     """
-                    SELECT title FROM subject_topics
+                    SELECT title FROM topics
                     WHERE id IN ({})
                     ORDER BY sort_order
                     """.format(",".join("?" for _ in requested_ids)),
@@ -1214,11 +1222,11 @@ def select_question_bank_paper(
                 f"""
                 WITH RECURSIVE selected_topics(id) AS (
                     SELECT id
-                    FROM subject_topics
+                    FROM topics
                     WHERE subject_code = ? AND id IN ({placeholders})
                     UNION
                     SELECT child.id
-                    FROM subject_topics child
+                    FROM topics child
                     JOIN selected_topics parent
                       ON child.parent_topic_id = parent.id
                     WHERE child.subject_code = ?
@@ -1306,3 +1314,50 @@ def select_question_bank_paper(
         short_questions=tuple(short_questions[:4]),
         long_questions=tuple(long_questions[:6]),
     )
+
+
+def list_exam_syllabus(
+    subject_code: str | None = None,
+    exam_name: str | None = None,
+    db_path: Path | None = None,
+) -> tuple[ExamSyllabusEntry, ...]:
+    """Return stored exam-wise syllabus rows for DCME subjects."""
+    connection = _open_database(db_path)
+    try:
+        _initialize_question_bank(connection)
+        clauses: list[str] = []
+        params: list[str] = []
+        if subject_code:
+            clauses.append("es.subject_code = ?")
+            params.append(subject_code.strip().upper())
+        if exam_name:
+            clauses.append("et.exam_name = ?")
+            params.append(exam_name.strip())
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = connection.execute(
+            f"""
+            SELECT es.subject_code, et.exam_name, es.syllabus_scope,
+                   es.lo_start, es.lo_end, es.chapter_numbers,
+                   es.topics_summary, es.source_page
+            FROM exam_syllabus es
+            JOIN exam_types et ON et.id = es.exam_type_id
+            {where}
+            ORDER BY es.subject_code, et.exam_name
+            """,
+            params,
+        ).fetchall()
+        return tuple(
+            ExamSyllabusEntry(
+                subject_code=str(row[0]),
+                exam_name=str(row[1]),
+                syllabus_scope=str(row[2]),
+                lo_start=str(row[3]),
+                lo_end=str(row[4]),
+                chapter_numbers=str(row[5]),
+                topics_summary=str(row[6]),
+                source_page=int(row[7]),
+            )
+            for row in rows
+        )
+    finally:
+        connection.close()

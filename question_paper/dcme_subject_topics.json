@@ -37837,5 +37837,497 @@
       "sort_order": 25,
       "source_page": 272
     }
+  ],
+  "exam_syllabus": [
+    {
+      "subject_code": "CM-101",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "Chapters 1, 2, 3",
+      "lo_start": "1",
+      "lo_end": "3",
+      "chapter_numbers": "1, 2",
+      "topics_summary": "Write simple sentences; Use prepositions and use a few phrasal verbs contextually",
+      "source_page": 39
+    },
+    {
+      "subject_code": "CM-101",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "Chapters 4, 5, 6, 7",
+      "lo_start": "4",
+      "lo_end": "7",
+      "chapter_numbers": "4, 5, 6",
+      "topics_summary": "Understand the features of a good paragraph and learn how to gather ideas as a preliminary step for writing a good paragraph.; Write paragraphs with coherence and other necessary skills; Write e-mails",
+      "source_page": 39
+    },
+    {
+      "subject_code": "CM-101",
+      "exam_name": "Mid 3",
+      "syllabus_scope": "Chapters 8, 9, 10, 11",
+      "lo_start": "8",
+      "lo_end": "11",
+      "chapter_numbers": "8, 9, 10",
+      "topics_summary": "Learn about latest innovations and get motivated; Apply the words related to Goal Setting in conversations and in life; Develop discourses in speech and writing",
+      "source_page": 39
+    },
+    {
+      "subject_code": "CM-102",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From L.O. 1.1 to L.O. 2.9",
+      "lo_start": "1.1",
+      "lo_end": "2.9",
+      "chapter_numbers": "1, 2",
+      "topics_summary": "Solve a system of 3 linear equations in 3 unknowns using Cramer’s rule and matrix inversion method.; Represent the complex number in various forms like modulus-amplitude (polar) form, Exponential (Euler) form with examples.",
+      "source_page": 48
+    },
+    {
+      "subject_code": "CM-102",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From L.O. 2.10 to L.O. 3.8",
+      "lo_start": "2.10",
+      "lo_end": "3.8",
+      "chapter_numbers": "2, 3",
+      "topics_summary": "Represent the complex number in various forms like modulus-amplitude (polar) form, Exponential (Euler) form with examples.; Describe the properties of Parabola, Ellipse and Hyperbola in standard forms whose axes are along the co-ordinate axes and solve simple examples on these conics.",
+      "source_page": 48
+    },
+    {
+      "subject_code": "CM-102",
+      "exam_name": "Mid 3",
+      "syllabus_scope": "From L.O. 4.1 to L.O. 5.7",
+      "lo_start": "4.1",
+      "lo_end": "5.7",
+      "chapter_numbers": "4, 5",
+      "topics_summary": "Explain the concept of finding second order partial derivatives with simple problems; Apply the concept of derivatives to find the errors and approximations - simple problems.",
+      "source_page": 48
+    },
+    {
+      "subject_code": "CM-103",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1.1 to 3.14",
+      "lo_start": "1.1",
+      "lo_end": "3.14",
+      "chapter_numbers": "1, 2, 3",
+      "topics_summary": "Understand the concept of units and measurements; Understand the concepts of statics; Understand the concepts of Gravitation",
+      "source_page": 55
+    },
+    {
+      "subject_code": "CM-103",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 4.1 to 6.18",
+      "lo_start": "4.1",
+      "lo_end": "6.18",
+      "chapter_numbers": "4, 5, 6",
+      "topics_summary": "Understand the concepts of Energy; Understand the concepts of thermal physics; Understand the concepts of Sound",
+      "source_page": 55
+    },
+    {
+      "subject_code": "CM-103",
+      "exam_name": "Mid 3",
+      "syllabus_scope": "From 7.1 to 8.20",
+      "lo_start": "7.1",
+      "lo_end": "8.20",
+      "chapter_numbers": "7, 8",
+      "topics_summary": "Understand the concepts of Electricity and Magnetism; Understand the concepts of Modern physics",
+      "source_page": 55
+    },
+    {
+      "subject_code": "CM-104",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1.1 to 2.8",
+      "lo_start": "1.1",
+      "lo_end": "2.8",
+      "chapter_numbers": "1, 2",
+      "topics_summary": "Atomic structure; Solutions, Acids and Bases",
+      "source_page": 62
+    },
+    {
+      "subject_code": "CM-104",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 3.1 to 5.7",
+      "lo_start": "3.1",
+      "lo_end": "5.7",
+      "chapter_numbers": "3, 4, 5",
+      "topics_summary": "Electrochemistry; Corrosion; Explain the methods of softening of hard water by (i) Ion-exchange process and (ii) Reverse Osmosis process.",
+      "source_page": 62
+    },
+    {
+      "subject_code": "CM-104",
+      "exam_name": "Mid 3",
+      "syllabus_scope": "From 6.1 to 8.10",
+      "lo_start": "6.1",
+      "lo_end": "8.10",
+      "chapter_numbers": "6, 7, 8",
+      "topics_summary": "Polymers & Engineering materials. A) Polymers; Fuels; ENVIRONMENTAL STUDIES",
+      "source_page": 62
+    },
+    {
+      "subject_code": "CM-105",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1.1 to 3.3",
+      "lo_start": "1.1",
+      "lo_end": "3.3",
+      "chapter_numbers": "1, 2, 3",
+      "topics_summary": "Fundamentals of Digital Computer; Implement Programming Methodology; Operating Systems basics",
+      "source_page": 67
+    },
+    {
+      "subject_code": "CM-105",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 3.4 to 4.1",
+      "lo_start": "3.4",
+      "lo_end": "4.1",
+      "chapter_numbers": "3, 4",
+      "topics_summary": "Operating Systems basics; Computer Hardware and Networking Basics",
+      "source_page": 67
+    },
+    {
+      "subject_code": "CM-105",
+      "exam_name": "Mid 3",
+      "syllabus_scope": "From 4.2 to 5.4",
+      "lo_start": "4.2",
+      "lo_end": "5.4",
+      "chapter_numbers": "5",
+      "topics_summary": "Emerging Trends in Computer Technology",
+      "source_page": 67
+    },
+    {
+      "subject_code": "CM-106",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1.1 to 2.13",
+      "lo_start": "1.1",
+      "lo_end": "2.13",
+      "chapter_numbers": "1, 2",
+      "topics_summary": "Introduction to C-Language; Input and output statements, Operators and Expressions in C",
+      "source_page": 73
+    },
+    {
+      "subject_code": "CM-106",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 3.1 to 4.6",
+      "lo_start": "3.1",
+      "lo_end": "4.6",
+      "chapter_numbers": "3, 4",
+      "topics_summary": "Decision making, iterative and other control statements; Arrays, strings, Structures and Unions",
+      "source_page": 73
+    },
+    {
+      "subject_code": "CM-106",
+      "exam_name": "Mid 3",
+      "syllabus_scope": "From 4.7 to 5.12",
+      "lo_start": "4.7",
+      "lo_end": "5.12",
+      "chapter_numbers": "4, 5",
+      "topics_summary": "Arrays, strings, Structures and Unions; User defined functions, pointers, file management and preprocessor directives",
+      "source_page": 73
+    },
+    {
+      "subject_code": "CM-111",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1 to 8",
+      "lo_start": "1",
+      "lo_end": "8",
+      "chapter_numbers": "1, 2, 3, 4, 5, 6",
+      "topics_summary": "a).To Familiarize with Computer system and hardware connections; To check the hardware present in your computer; To Explore Windows Desktop; Working with Files and Folders; Windows Accessories: Calculator – Notepad – WordPad – MS Paint; To familiarize with Ribbon layout of MS Word",
+      "source_page": 107
+    },
+    {
+      "subject_code": "CM-111",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 9 to 22",
+      "lo_start": "9",
+      "lo_end": "22",
+      "chapter_numbers": "",
+      "topics_summary": "",
+      "source_page": 107
+    },
+    {
+      "subject_code": "CM-111",
+      "exam_name": "Mid 3",
+      "syllabus_scope": "From 23 to 40",
+      "lo_start": "23",
+      "lo_end": "40",
+      "chapter_numbers": "",
+      "topics_summary": "",
+      "source_page": 107
+    },
+    {
+      "subject_code": "CM-301",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From L.O. 1.1 to L.O. 2.5",
+      "lo_start": "1.1",
+      "lo_end": "2.5",
+      "chapter_numbers": "1, 2",
+      "topics_summary": "Evaluate simple problems on definite integrals using these properties; Solve first-order linear differential equations of the form dy/dx + Py = Q, where P and Q are functions of x.",
+      "source_page": 116
+    },
+    {
+      "subject_code": "CM-301",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From L.O. 3.1 to L.O. 4.10",
+      "lo_start": "3.1",
+      "lo_end": "4.10",
+      "chapter_numbers": "3, 4",
+      "topics_summary": "State Bayes’ theorem and solve simple problems; Calculate the regression coefficients and regression equations with simple problems",
+      "source_page": 116
+    },
+    {
+      "subject_code": "CM-302",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1.1 to 3.7",
+      "lo_start": "1.1",
+      "lo_end": "3.7",
+      "chapter_numbers": "1, 2, 3",
+      "topics_summary": "Number systems; Boolean algebra , Logic gates and Basic Combinational Circuits; Counters and Registers",
+      "source_page": 122
+    },
+    {
+      "subject_code": "CM-302",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 3.8 to 5.7",
+      "lo_start": "3.8",
+      "lo_end": "5.7",
+      "chapter_numbers": "4",
+      "topics_summary": "Additional Combinational Circuits",
+      "source_page": 122
+    },
+    {
+      "subject_code": "CM-303",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1.1 to 3.2",
+      "lo_start": "1.1",
+      "lo_end": "3.2",
+      "chapter_numbers": "1, 2, 3",
+      "topics_summary": "Introduction to operating systems; Process management; Synchronization & Deadlocks",
+      "source_page": 126
+    },
+    {
+      "subject_code": "CM-303",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 3.3 to 5.7",
+      "lo_start": "3.3",
+      "lo_end": "5.7",
+      "chapter_numbers": "3, 4, 5",
+      "topics_summary": "Synchronization & Deadlocks; Memory management; Disk scheduling and File management",
+      "source_page": 126
+    },
+    {
+      "subject_code": "CM-304",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1.1 to 2.7",
+      "lo_start": "1.1",
+      "lo_end": "2.7",
+      "chapter_numbers": "1, 2",
+      "topics_summary": "Sequential Storage Representation; Doubly circular list",
+      "source_page": 131
+    },
+    {
+      "subject_code": "CM-304",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 3.1 to 5.15",
+      "lo_start": "3.1",
+      "lo_end": "5.15",
+      "chapter_numbers": "3, 4, 5",
+      "topics_summary": "Explain the program for Evaluating Post fix expression; Know about Priority Queues; List the Applications of trees",
+      "source_page": 131
+    },
+    {
+      "subject_code": "CM-305",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1.1 to 3.5",
+      "lo_start": "1.1",
+      "lo_end": "3.5",
+      "chapter_numbers": "1, 2, 3",
+      "topics_summary": "Concepts of DBMS &RDBMS; Concepts of SQL; PL/SQL",
+      "source_page": 135
+    },
+    {
+      "subject_code": "CM-305",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 3.6 to 5.2.5",
+      "lo_start": "3.6",
+      "lo_end": "5.2.5",
+      "chapter_numbers": "3, 4, 5",
+      "topics_summary": "PL/SQL; Advanced PL/SQL; Concepts of No SQL & Mongo DB",
+      "source_page": 135
+    },
+    {
+      "subject_code": "CM-401",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1.1 to 3.6",
+      "lo_start": "1.1",
+      "lo_end": "3.6",
+      "chapter_numbers": "1, 2, 3",
+      "topics_summary": "Basics of Software Engineering Designs & Life Cycle Models; Software Project Management; Requirement Analysis & Specifications",
+      "source_page": 175
+    },
+    {
+      "subject_code": "CM-401",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 4.1 to 5.7",
+      "lo_start": "4.1",
+      "lo_end": "5.7",
+      "chapter_numbers": "4, 5",
+      "topics_summary": "Software Design, Coding; Testing, Debugging, Reliability, Quality Management & Maintenance",
+      "source_page": 175
+    },
+    {
+      "subject_code": "CM-403",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1.1 to 3.4",
+      "lo_start": "1.1",
+      "lo_end": "3.4",
+      "chapter_numbers": "1, 2, 3",
+      "topics_summary": "CPU ORGANIZATION; Information representation and Arithmetic Operation; Memory Organization",
+      "source_page": 185
+    },
+    {
+      "subject_code": "CM-403",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 3.5 to 5.7",
+      "lo_start": "3.5",
+      "lo_end": "5.7",
+      "chapter_numbers": "3, 4, 5",
+      "topics_summary": "Memory Organization; I/O Organization; Introduction to 8086 and Advanced Processors",
+      "source_page": 185
+    },
+    {
+      "subject_code": "CM-404",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1.1 to 3.6",
+      "lo_start": "1.1",
+      "lo_end": "3.6",
+      "chapter_numbers": "1, 2, 3",
+      "topics_summary": "Object oriented programming concepts and Basics of java and over loading; Concepts of in heritance, over riding, Inter faces and Packages; I/O Streams and Collections.",
+      "source_page": 190
+    },
+    {
+      "subject_code": "CM-404",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 3.7 to 5.14",
+      "lo_start": "3.7",
+      "lo_end": "5.14",
+      "chapter_numbers": "3, 4, 5",
+      "topics_summary": "I/O Streams and Collections.; Exception handling and Multi threaded programming.; Applets, AWT, Event Handling.",
+      "source_page": 190
+    },
+    {
+      "subject_code": "CM-405",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1.1 to 3.7",
+      "lo_start": "1.1",
+      "lo_end": "3.7",
+      "chapter_numbers": "1, 2, 3",
+      "topics_summary": "Introduction to Networks; Network Addressing and Management; Introduction to Network security",
+      "source_page": 195
+    },
+    {
+      "subject_code": "CM-405",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 3.8 to 5.23",
+      "lo_start": "3.8",
+      "lo_end": "5.23",
+      "chapter_numbers": "3, 4, 5",
+      "topics_summary": "Introduction to Network security; Encryption Techniques; System security",
+      "source_page": 195
+    },
+    {
+      "subject_code": "CM-501",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1.1 to 3.12",
+      "lo_start": "1.1",
+      "lo_end": "3.12",
+      "chapter_numbers": "1, 2, 3",
+      "topics_summary": "Principles of Management; Organization Structure & Organizational Behaviour; Production Management",
+      "source_page": 223
+    },
+    {
+      "subject_code": "CM-501",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 4.1 to 5.12",
+      "lo_start": "4.1",
+      "lo_end": "5.12",
+      "chapter_numbers": "4, 5",
+      "topics_summary": "Engineering Ethics & Safety and Labour Codes; Entrepreneurship & Start-ups",
+      "source_page": 223
+    },
+    {
+      "subject_code": "CM-502",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1.1 to 3.8",
+      "lo_start": "1.1",
+      "lo_end": "3.8",
+      "chapter_numbers": "1, 2, 3",
+      "topics_summary": "OVER VIEW DATA MINING; OVER VIEW OF DATA WARE HOUSING; Introduction to Big Data",
+      "source_page": 228
+    },
+    {
+      "subject_code": "CM-502",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 3.9 to 5.6.9",
+      "lo_start": "3.9",
+      "lo_end": "5.6.9",
+      "chapter_numbers": "3, 4, 5",
+      "topics_summary": "Introduction to Big Data; BIG DATA ANALYTICS; CLOUD COMPUTING",
+      "source_page": 228
+    },
+    {
+      "subject_code": "CM-503",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1.1 to 3.6",
+      "lo_start": "1.1",
+      "lo_end": "3.6",
+      "chapter_numbers": "1, 2, 3",
+      "topics_summary": "Android Basics, Android Anatomy; Components, Activity Life Cycle, Intents; Android – User Interface",
+      "source_page": 233
+    },
+    {
+      "subject_code": "CM-503",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 3.7 to 5.7",
+      "lo_start": "3.7",
+      "lo_end": "5.7",
+      "chapter_numbers": "3, 4, 5",
+      "topics_summary": "Android – User Interface; Android Advanced Concepts; Database connectivity in Android",
+      "source_page": 233
+    },
+    {
+      "subject_code": "CM-504",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1.1 to 3.2",
+      "lo_start": "1.1",
+      "lo_end": "3.2",
+      "chapter_numbers": "1, 2, 3",
+      "topics_summary": "INTRODUCTIONOF IOT; DATA PROTOCOLS; Communication Technologies",
+      "source_page": 239
+    },
+    {
+      "subject_code": "CM-504",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 3.3 to 5.13",
+      "lo_start": "3.3",
+      "lo_end": "5.13",
+      "chapter_numbers": "3, 4, 5",
+      "topics_summary": "Communication Technologies; Wireless Sensor Networks (WSN); ROLE OF IOT",
+      "source_page": 239
+    },
+    {
+      "subject_code": "CM-505",
+      "exam_name": "Mid 1",
+      "syllabus_scope": "From 1.1 to 3.7",
+      "lo_start": "1.1",
+      "lo_end": "3.7",
+      "chapter_numbers": "1, 2, 3",
+      "topics_summary": "Introduction; Control Flow and Loops; Functions and Arrays",
+      "source_page": 243
+    },
+    {
+      "subject_code": "CM-505",
+      "exam_name": "Mid 2",
+      "syllabus_scope": "From 3.8 to 5.9",
+      "lo_start": "3.8",
+      "lo_end": "5.9",
+      "chapter_numbers": "3, 4, 5",
+      "topics_summary": "Functions and Arrays; Data Structures; Object Oriented Programming in Python and File Handling and Exception Handling",
+      "source_page": 243
+    }
   ]
 }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import logging
 import html
 import re
@@ -35,7 +36,7 @@ from PySide6.QtGui import (
     QTextDocument,
 )
 from PySide6.QtWidgets import (
-    QApplication, QAbstractSpinBox, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame,
+    QApplication, QAbstractSpinBox, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame,
     QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
     QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QStackedWidget,
     QTextBrowser,
@@ -48,8 +49,28 @@ from PySide6.QtWidgets import (
 from timetable.models import ScheduledSession
 from timetable.service import TimetableService
 from timetable.storage import SQLiteTimetableStore
+from co_marks import (
+    ASSIGNMENT_MAX_MARKS,
+    CO_OPTIONS,
+    COMarksStore,
+    EC_MAX_MARKS,
+    MID_EXAMS,
+    MID_PAPER_QUESTIONS,
+    RecordedExamSummary,
+    SHIFTS,
+    StudentCOMarks,
+    assignment_count_for_exam,
+    co_options_for_exam,
+    compute_student_totals,
+    default_question_cos,
+    exams_for_subject,
+    format_mark,
+    normalize_question_cos,
+    parse_mark,
+)
 from db import check_connection, get_connection, get_db_path, load_env
 from question_paper import (
+    list_exam_syllabus,
     list_master_subjects,
     list_subject_chapters,
     produce_paper,
@@ -237,6 +258,14 @@ def heading(title: str, subtitle: str) -> QWidget:
     box.addWidget(h)
     box.addWidget(s)
     return w
+
+
+def _icon_badge(icon_name: str, color: str = "#3152D8") -> QLabel:
+    badge = QLabel()
+    badge.setObjectName("IconBadge")
+    badge.setAlignment(Qt.AlignCenter)
+    badge.setPixmap(make_icon(icon_name, color, 20).pixmap(18, 18))
+    return badge
 
 
 def make_button(
@@ -509,7 +538,7 @@ class DashboardPage(QWidget):
         root.addWidget(
             heading(
                 "Academic workspace",
-                "Manage class schedules and generate C-23 mid-term question papers from one desktop workspace.",
+                "Manage class schedules, generate C-23 mid-term question papers, and record CO marks from one desktop workspace.",
             )
         )
 
@@ -518,6 +547,8 @@ class DashboardPage(QWidget):
 
         tt_card, tt_box = card(self)
         tt_top = QHBoxLayout()
+        tt_top.setSpacing(10)
+        tt_top.addWidget(_icon_badge("calendar"))
         tt_title = QLabel("Timetable studio")
         tt_title.setObjectName("ModuleTitle")
         tt_badge = QLabel("READY")
@@ -534,8 +565,8 @@ class DashboardPage(QWidget):
         tt_box.addWidget(tt_desc)
         self.tt_metrics = QLabel("")
         self.tt_metrics.setObjectName("MetricLine")
-        tt_box.addWidget(self.tt_metrics)
         tt_box.addStretch()
+        tt_box.addWidget(self.tt_metrics)
         tt_btn = make_button("Open Timetable", True, "arrow-right")
         tt_btn.clicked.connect(lambda: self.navigate.emit("timetable"))
         tt_actions = QHBoxLayout()
@@ -546,6 +577,8 @@ class DashboardPage(QWidget):
 
         qp_card, qp_box = card(self)
         qp_top = QHBoxLayout()
+        qp_top.setSpacing(10)
+        qp_top.addWidget(_icon_badge("document"))
         qp_title = QLabel("Exam paper generator")
         qp_title.setObjectName("ModuleTitle")
         qp_badge = QLabel("READY")
@@ -564,8 +597,8 @@ class DashboardPage(QWidget):
             f"{self._subject_catalog_count} DCME subjects indexed  ·  Text & A4 PDF export"
         )
         qp_metrics.setObjectName("MetricLine")
-        qp_box.addWidget(qp_metrics)
         qp_box.addStretch()
+        qp_box.addWidget(qp_metrics)
         qp_btn = make_button("Open Exam Papers", True, "arrow-right")
         qp_btn.clicked.connect(lambda: self.navigate.emit("question_paper"))
         qp_actions = QHBoxLayout()
@@ -574,14 +607,43 @@ class DashboardPage(QWidget):
         qp_box.addLayout(qp_actions)
         primary_row.addWidget(qp_card, 1)
 
+        co_card, co_box = card(self)
+        co_top = QHBoxLayout()
+        co_top.setSpacing(10)
+        co_top.addWidget(_icon_badge("target"))
+        co_title = QLabel("CO Marks Entry")
+        co_title.setObjectName("ModuleTitle")
+        co_badge = QLabel("READY")
+        co_badge.setObjectName("StatusPill")
+        co_top.addWidget(co_title)
+        co_top.addStretch()
+        co_top.addWidget(co_badge)
+        co_box.addLayout(co_top)
+        co_desc = QLabel(
+            "Map each mid-term question to a Course Outcome and enter student marks, assignments, and EC1/EC2 by PIN."
+        )
+        co_desc.setObjectName("Muted")
+        co_desc.setWordWrap(True)
+        co_box.addWidget(co_desc)
+        co_metrics = QLabel("40-mark mid format  ·  Mid 1–3  ·  CSV export")
+        co_metrics.setObjectName("MetricLine")
+        co_box.addStretch()
+        co_box.addWidget(co_metrics)
+        co_btn = make_button("Open CO Marks", True, "arrow-right")
+        co_btn.clicked.connect(lambda: self.navigate.emit("co_entry"))
+        co_actions = QHBoxLayout()
+        co_actions.addWidget(co_btn)
+        co_actions.addStretch()
+        co_box.addLayout(co_actions)
+        primary_row.addWidget(co_card, 1)
+
         root.addLayout(primary_row)
 
         planned_card, planned_box = card(self, "Planned modules")
         planned_grid = QGridLayout()
-        planned_grid.setHorizontalSpacing(16)
+        planned_grid.setHorizontalSpacing(14)
         planned_grid.setVerticalSpacing(12)
         planned_modules = [
-            ("CO Marks Entry", "Record student scores against syllabus course outcomes.", "co_entry"),
             ("Admissions", "Track student intake, cohorts, and enrollment records.", "admission"),
             ("Semester marks", "Enter and verify end-semester assessment grades.", "semester_marks"),
             ("Attendance", "Log daily period attendance and review student totals.", "attendance"),
@@ -605,7 +667,7 @@ class DashboardPage(QWidget):
             pill = QLabel("PLANNED")
             pill.setObjectName("PlannedPill")
             item_box.addWidget(pill, 0, Qt.AlignTop)
-            planned_grid.addWidget(item, i // 2, i % 2)
+            planned_grid.addWidget(item, 0, i)
         planned_box.addLayout(planned_grid)
         root.addWidget(planned_card)
         root.addStretch()
@@ -875,14 +937,20 @@ class TimetablePage(QWidget):
             row = self.subject_table.rowCount()
             self.subject_table.insertRow(row)
             for col, value in enumerate((s.code, s.name, s.weekly_periods, s.session_length, s.required_room_type)):
-                self.subject_table.setItem(row, col, QTableWidgetItem(str(value)))
+                item = QTableWidgetItem(str(value))
+                if col in (0, 2, 3, 4):
+                    item.setTextAlignment(Qt.AlignCenter)
+                self.subject_table.setItem(row, col, item)
         self.staff_table.setRowCount(0)
         for f in ds.faculty:
             row = self.staff_table.rowCount()
             self.staff_table.insertRow(row)
             subj = ", ".join(next((s.code for s in ds.subjects if s.id == sid), str(sid)) for sid in f.subject_ids)
             for col, value in enumerate((f.employee_id, f.name, f.email, f.max_periods_per_day, subj)):
-                self.staff_table.setItem(row, col, QTableWidgetItem(str(value)))
+                item = QTableWidgetItem(str(value))
+                if col in (0, 3):
+                    item.setTextAlignment(Qt.AlignCenter)
+                self.staff_table.setItem(row, col, item)
         self.current_sessions = self.service.load_current_timetable()
         self.render_schedule()
 
@@ -1424,13 +1492,1068 @@ class QuestionPaperPage(QWidget):
         )
 
 
+class _StudentMarksDialog(QDialog):
+    """Prompt for CO marks, assignment marks, and common EC1/EC2 before adding a student PIN."""
+
+    def __init__(
+        self,
+        pin: str,
+        subtitle: str,
+        question_cos: dict[str, str],
+        parent: QWidget | None = None,
+        assignment_count: int = 3,
+        existing_ec: tuple[float | None, float | None] = (None, None),
+        existing_marks: dict[str, float | None] | None = None,
+        existing_assignments: dict[str, float | None] | None = None,
+        submit_label: str = "Add student",
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Enter marks · {pin}")
+        self.setModal(True)
+        self.setMinimumWidth(640)
+        self.assignment_count = assignment_count
+        self.inputs: dict[str, QLineEdit] = {}
+        self.assignment_inputs: dict[str, QLineEdit] = {}
+        self.parsed_marks: dict[str, float | None] = {}
+        self.parsed_assignments: dict[str, float | None] = {}
+        self.parsed_ec1: float | None = None
+        self.parsed_ec2: float | None = None
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 22, 24, 20)
+        root.setSpacing(14)
+
+        title = QLabel(f"Enter marks for PIN {pin}")
+        title.setObjectName("ModuleTitle")
+        sub = QLabel(subtitle)
+        sub.setObjectName("Muted")
+        root.addWidget(title)
+        root.addWidget(sub)
+
+        columns = QHBoxLayout()
+        columns.setSpacing(18)
+        sec_a = QFormLayout()
+        sec_a.setSpacing(8)
+        sec_b = QFormLayout()
+        sec_b.setSpacing(8)
+
+        sec_a_title = QLabel("Section A (16 marks)")
+        sec_a_title.setObjectName("DialogSection")
+        sec_a.addRow(sec_a_title)
+
+        sec_b_title = QLabel("Section B (24 marks · OR pairs)")
+        sec_b_title.setObjectName("DialogSection")
+        sec_b.addRow(sec_b_title)
+
+        for q in MID_PAPER_QUESTIONS:
+            initial = format_mark((existing_marks or {}).get(q.key))
+            field = QLineEdit(initial)
+            field.setPlaceholderText(f"0–{format_mark(q.max_marks)}")
+            field.setMaximumWidth(110)
+            self.inputs[q.key] = field
+            lbl = QLabel(f"Q{q.label}  ({format_mark(q.max_marks)}m · {question_cos[q.key]})")
+            lbl.setObjectName("FieldLabel")
+            if q.section == "A":
+                sec_a.addRow(lbl, field)
+            else:
+                sec_b.addRow(lbl, field)
+
+        columns.addLayout(sec_a, 1)
+        columns.addLayout(sec_b, 1)
+        root.addLayout(columns)
+
+        extra_columns = QHBoxLayout()
+        extra_columns.setSpacing(18)
+
+        assign_form = QFormLayout()
+        assign_form.setSpacing(8)
+        assign_title = QLabel(f"Assignments ({format_mark(ASSIGNMENT_MAX_MARKS)}m each)")
+        assign_title.setObjectName("DialogSection")
+        assign_form.addRow(assign_title)
+        for idx in range(1, assignment_count + 1):
+            a_key = f"A{idx}"
+            initial_a = format_mark((existing_assignments or {}).get(a_key))
+            field = QLineEdit(initial_a)
+            field.setPlaceholderText(f"0–{format_mark(ASSIGNMENT_MAX_MARKS)}")
+            field.setMaximumWidth(110)
+            self.assignment_inputs[a_key] = field
+            lbl = QLabel(f"Assignment {idx}  ({format_mark(ASSIGNMENT_MAX_MARKS)}m)")
+            lbl.setObjectName("FieldLabel")
+            assign_form.addRow(lbl, field)
+
+        ec_form = QFormLayout()
+        ec_form.setSpacing(8)
+        ec_title = QLabel("Extra curricular (common)")
+        ec_title.setObjectName("DialogSection")
+        ec_form.addRow(ec_title)
+        self.ec1_input = QLineEdit(format_mark(existing_ec[0]))
+        self.ec1_input.setPlaceholderText(f"0–{format_mark(EC_MAX_MARKS)}")
+        self.ec1_input.setMaximumWidth(110)
+        self.ec2_input = QLineEdit(format_mark(existing_ec[1]))
+        self.ec2_input.setPlaceholderText(f"0–{format_mark(EC_MAX_MARKS)}")
+        self.ec2_input.setMaximumWidth(110)
+        ec1_lbl = QLabel(f"EC1  ({format_mark(EC_MAX_MARKS)}m)")
+        ec1_lbl.setObjectName("FieldLabel")
+        ec2_lbl = QLabel(f"EC2  ({format_mark(EC_MAX_MARKS)}m)")
+        ec2_lbl.setObjectName("FieldLabel")
+        ec_form.addRow(ec1_lbl, self.ec1_input)
+        ec_form.addRow(ec2_lbl, self.ec2_input)
+
+        extra_columns.addLayout(assign_form, 1)
+        extra_columns.addLayout(ec_form, 1)
+        root.addLayout(extra_columns)
+
+        actions = QHBoxLayout()
+        actions.setSpacing(10)
+        cancel_btn = make_button("Cancel")
+        cancel_btn.setAutoDefault(False)
+        cancel_btn.setDefault(False)
+        cancel_btn.clicked.connect(self.reject)
+        save_btn = make_button(submit_label, True, "check")
+        save_btn.setDefault(True)
+        save_btn.setAutoDefault(True)
+        save_btn.clicked.connect(self._submit)
+        actions.addStretch()
+        actions.addWidget(cancel_btn)
+        actions.addWidget(save_btn)
+        root.addLayout(actions)
+
+    def _submit(self) -> None:
+        collected: dict[str, float | None] = {}
+        for q in MID_PAPER_QUESTIONS:
+            try:
+                collected[q.key] = parse_mark(self.inputs[q.key].text(), q.max_marks)
+            except ValueError as exc:
+                QMessageBox.warning(
+                    self,
+                    "Invalid marks",
+                    f"Question {q.label}: {exc}",
+                )
+                self.inputs[q.key].setFocus()
+                return
+
+        collected_assignments: dict[str, float | None] = {}
+        for idx in range(1, self.assignment_count + 1):
+            a_key = f"A{idx}"
+            try:
+                collected_assignments[a_key] = parse_mark(
+                    self.assignment_inputs[a_key].text(),
+                    ASSIGNMENT_MAX_MARKS,
+                )
+            except ValueError as exc:
+                QMessageBox.warning(
+                    self,
+                    "Invalid marks",
+                    f"Assignment {idx}: {exc}",
+                )
+                self.assignment_inputs[a_key].setFocus()
+                return
+
+        try:
+            ec1 = parse_mark(self.ec1_input.text(), EC_MAX_MARKS)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Invalid marks", f"EC1: {exc}")
+            self.ec1_input.setFocus()
+            return
+        try:
+            ec2 = parse_mark(self.ec2_input.text(), EC_MAX_MARKS)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Invalid marks", f"EC2: {exc}")
+            self.ec2_input.setFocus()
+            return
+
+        self.parsed_marks = collected
+        self.parsed_assignments = collected_assignments
+        self.parsed_ec1 = ec1
+        self.parsed_ec2 = ec2
+        self.accept()
+
+
+class _COFormatDialog(QDialog):
+    """Prompt to assign a Course Outcome (CO1–CO6) to every mid-paper question."""
+
+    def __init__(
+        self,
+        subtitle: str,
+        question_cos: dict[str, str],
+        parent: QWidget | None = None,
+        allowed_cos: tuple[str, ...] = CO_OPTIONS,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Set question CO format")
+        self.setModal(True)
+        self.setMinimumWidth(620)
+        self.selectors: dict[str, SymbolComboBox] = {}
+        options = list(allowed_cos) or list(CO_OPTIONS)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 22, 24, 20)
+        root.setSpacing(14)
+
+        title = QLabel("Question CO format (40-mark mid paper)")
+        title.setObjectName("ModuleTitle")
+        sub = QLabel(subtitle)
+        sub.setObjectName("Muted")
+        root.addWidget(title)
+        root.addWidget(sub)
+
+        columns = QHBoxLayout()
+        columns.setSpacing(18)
+        sec_a = QFormLayout()
+        sec_a.setSpacing(8)
+        sec_b = QFormLayout()
+        sec_b.setSpacing(8)
+
+        sec_a_title = QLabel("Section A (16 marks)")
+        sec_a_title.setObjectName("DialogSection")
+        sec_a.addRow(sec_a_title)
+
+        sec_b_title = QLabel("Section B (24 marks · OR pairs)")
+        sec_b_title.setObjectName("DialogSection")
+        sec_b.addRow(sec_b_title)
+
+        for q in MID_PAPER_QUESTIONS:
+            combo = SymbolComboBox()
+            combo.addItems(options)
+            current = question_cos.get(q.key, options[0])
+            combo.setCurrentText(current if current in options else options[0])
+            combo.setMinimumWidth(110)
+            self.selectors[q.key] = combo
+            lbl = QLabel(f"Q{q.label}  ({format_mark(q.max_marks)}m)")
+            lbl.setObjectName("FieldLabel")
+            if q.section == "A":
+                sec_a.addRow(lbl, combo)
+            else:
+                sec_b.addRow(lbl, combo)
+
+        columns.addLayout(sec_a, 1)
+        columns.addLayout(sec_b, 1)
+        root.addLayout(columns)
+
+        actions = QHBoxLayout()
+        actions.setSpacing(10)
+        cancel_btn = make_button("Cancel")
+        cancel_btn.setAutoDefault(False)
+        cancel_btn.setDefault(False)
+        cancel_btn.clicked.connect(self.reject)
+        save_btn = make_button("Save CO format", True, "check")
+        save_btn.setDefault(True)
+        save_btn.setAutoDefault(True)
+        save_btn.clicked.connect(self.accept)
+        actions.addStretch()
+        actions.addWidget(cancel_btn)
+        actions.addWidget(save_btn)
+        root.addLayout(actions)
+
+    def question_cos(self) -> dict[str, str]:
+        return {
+            q.key: self.selectors[q.key].currentText()
+            for q in MID_PAPER_QUESTIONS
+        }
+
+
+class COMarksEntryPage(QWidget):
+    """Recorded mid papers overview + CO mapping, assignments, and common EC1/EC2 entry."""
+
+    _FIXED_COLS = 1
+    _Q_COUNT = len(MID_PAPER_QUESTIONS)
+    _TOTAL_COL = _FIXED_COLS + _Q_COUNT
+
+    def __init__(self, store: COMarksStore | None = None, parent=None):
+        super().__init__(parent)
+        self.store = store or COMarksStore()
+        self.subject_catalog = list_master_subjects()
+        self._recorded_exams: list[RecordedExamSummary] = []
+        self._students: list[StudentCOMarks] = []
+        self._question_cos: dict[str, str] = default_question_cos()
+        self._co_format_set: bool = False
+        self._active_cos: tuple[str, ...] = ("CO1",)
+        self._assignment_count: int = 3
+        self._loading = False
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.view_stack = QStackedWidget()
+        outer.addWidget(self.view_stack)
+
+        self.list_view = self._build_list_view()
+        self.entry_view = self._build_entry_view()
+        self.view_stack.addWidget(self.list_view)
+        self.view_stack.addWidget(self.entry_view)
+
+        self._semester_changed()
+        self.show_recorded_list()
+
+    def _build_list_view(self) -> QWidget:
+        view = QWidget()
+        root = QVBoxLayout(view)
+        root.setContentsMargins(32, 24, 32, 24)
+        root.setSpacing(14)
+        root.addWidget(
+            heading(
+                "CO Marks Entry",
+                "Recorded mid papers are listed below. Add a new CO entry or open an existing paper to add more student marks.",
+            )
+        )
+
+        rec_card, rec_box = card(view, "Recorded mid papers")
+        bar = QHBoxLayout()
+        bar.setSpacing(10)
+        self.add_co_entry_btn = make_button("Add CO Entry", True, "plus")
+        self.add_co_entry_btn.clicked.connect(self.open_add_co_entry)
+        self.open_exam_btn = make_button("Open selected", icon_name="arrow-right")
+        self.open_exam_btn.clicked.connect(self._open_selected_recorded_exam)
+        self.delete_exam_btn = make_button("Delete selected", icon_name="trash")
+        self.delete_exam_btn.clicked.connect(self.delete_selected_exam)
+        self.recorded_count_label = QLabel("0 recorded paper(s)")
+        self.recorded_count_label.setObjectName("Muted")
+        bar.addWidget(self.add_co_entry_btn)
+        bar.addWidget(self.open_exam_btn)
+        bar.addWidget(self.delete_exam_btn)
+        bar.addStretch()
+        bar.addWidget(self.recorded_count_label)
+        rec_box.addLayout(bar)
+
+        self.recorded_table = QTableWidget(0, 6)
+        self.recorded_table.setHorizontalHeaderLabels(
+            ["Academic year", "Semester", "Shift", "Subject", "Mid exam", "Students"]
+        )
+        self.recorded_table.verticalHeader().hide()
+        self.recorded_table.verticalHeader().setDefaultSectionSize(40)
+        self.recorded_table.setShowGrid(True)
+        self.recorded_table.setAlternatingRowColors(True)
+        self.recorded_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.recorded_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.recorded_table.setMinimumHeight(280)
+        r_header = self.recorded_table.horizontalHeader()
+        r_header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        r_header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        r_header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        r_header.setSectionResizeMode(3, QHeaderView.Stretch)
+        r_header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        r_header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        self.recorded_table.cellDoubleClicked.connect(
+            lambda row, _col: self.open_recorded_exam(row)
+        )
+        rec_box.addWidget(self.recorded_table, 1)
+        root.addWidget(rec_card, 1)
+        return view
+
+    def _build_entry_view(self) -> QWidget:
+        view = QWidget()
+        root = QVBoxLayout(view)
+        root.setContentsMargins(32, 24, 32, 24)
+        root.setSpacing(14)
+
+        header_row = QHBoxLayout()
+        header_row.addWidget(
+            heading(
+                "CO Marks Entry",
+                "Select exam details, configure the question CO format, and record marks, assignments, and common EC1/EC2 per PIN.",
+            ),
+            1,
+        )
+        self.back_btn = make_button("Back to recorded papers")
+        self.back_btn.clicked.connect(self.show_recorded_list)
+        header_row.addWidget(self.back_btn, 0, Qt.AlignTop)
+        root.addLayout(header_row)
+
+        ctx_card, ctx_box = card(view, "Exam selection")
+        ctx_grid = QGridLayout()
+        ctx_grid.setHorizontalSpacing(12)
+        ctx_grid.setVerticalSpacing(6)
+
+        self.year = SymbolComboBox()
+        self.year.setEditable(True)
+        self.year.addItems(["2024-25", "2025-26", "2026-27", "2027-28"])
+        self.year.setCurrentText("2026-27")
+
+        self.semester = SymbolComboBox()
+        for sem in sorted({s.semester for s in self.subject_catalog}):
+            self.semester.addItem(_semester_label(sem), sem)
+
+        self.shift = SymbolComboBox()
+        self.shift.addItems(list(SHIFTS))
+
+        self.subject = SymbolComboBox()
+
+        self.mid_exam = SymbolComboBox()
+
+        for col, (label, widget) in enumerate((
+            ("Academic year", self.year),
+            ("Semester", self.semester),
+            ("Shift", self.shift),
+            ("Subject", self.subject),
+            ("Mid exam", self.mid_exam),
+        )):
+            lbl = QLabel(label)
+            lbl.setObjectName("FieldLabel")
+            ctx_grid.addWidget(lbl, 0, col)
+            ctx_grid.addWidget(widget, 1, col)
+        ctx_grid.setColumnStretch(0, 1)
+        ctx_grid.setColumnStretch(1, 1)
+        ctx_grid.setColumnStretch(2, 1)
+        ctx_grid.setColumnStretch(3, 2)
+        ctx_grid.setColumnStretch(4, 1)
+        ctx_box.addLayout(ctx_grid)
+        self.syllabus_hint = QLabel("")
+        self.syllabus_hint.setObjectName("Muted")
+        self.syllabus_hint.setWordWrap(True)
+        ctx_box.addWidget(self.syllabus_hint)
+        root.addWidget(ctx_card)
+
+        co_card, co_box = card(view, "Question CO format (40-mark mid paper)")
+        co_row = QHBoxLayout()
+        co_row.setSpacing(14)
+        self.co_summary = QLabel("")
+        self.co_summary.setObjectName("MetricLine")
+        self.co_summary.setWordWrap(True)
+        self.edit_co_btn = make_button("Set CO format", icon_name="target")
+        self.edit_co_btn.clicked.connect(self.edit_co_format)
+        co_row.addWidget(self.co_summary, 1)
+        co_row.addWidget(self.edit_co_btn)
+        co_box.addLayout(co_row)
+        root.addWidget(co_card)
+
+        marks_card, marks_box = card(view, "Student marks by PIN")
+        bar = QHBoxLayout()
+        bar.setSpacing(10)
+        self.pin_input = QLineEdit()
+        self.pin_input.setPlaceholderText("PIN (e.g. 23001-CM-001)")
+        self.pin_input.setMaximumWidth(210)
+        self.pin_input.returnPressed.connect(self.add_student)
+        self.add_student_btn = make_button("Add student", True, "plus")
+        self.add_student_btn.clicked.connect(self.add_student)
+        self.edit_student_btn = make_button("Edit selected", icon_name="document")
+        self.edit_student_btn.clicked.connect(self.edit_selected_student)
+        self.delete_student_btn = make_button("Delete selected", icon_name="trash")
+        self.delete_student_btn.clicked.connect(self.delete_selected_student)
+        self.export_csv_btn = make_button("Export CSV", icon_name="export")
+        self.export_csv_btn.clicked.connect(self.export_csv)
+        self.exam_status = QLabel("Ready")
+        self.exam_status.setObjectName("Muted")
+        bar.addWidget(self.pin_input)
+        bar.addWidget(self.add_student_btn)
+        bar.addWidget(self.edit_student_btn)
+        bar.addWidget(self.delete_student_btn)
+        bar.addStretch()
+        bar.addWidget(self.exam_status)
+        bar.addWidget(self.export_csv_btn)
+        marks_box.addLayout(bar)
+
+        self.marks_table = QTableWidget(0, self._TOTAL_COL + 1)
+        self.marks_table.setObjectName("MarksTable")
+        self.marks_table.verticalHeader().hide()
+        self.marks_table.verticalHeader().setDefaultSectionSize(42)
+        self.marks_table.setShowGrid(True)
+        self.marks_table.setAlternatingRowColors(True)
+        self.marks_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.marks_table.setMinimumHeight(230)
+        self.marks_table.cellChanged.connect(self._on_cell_changed)
+        marks_box.addWidget(self.marks_table, 1)
+        root.addWidget(marks_card, 1)
+
+        self.semester.currentIndexChanged.connect(self._semester_changed)
+        self.year.currentTextChanged.connect(self._load_exam_data)
+        self.shift.currentIndexChanged.connect(self._load_exam_data)
+        self.subject.currentIndexChanged.connect(self._subject_changed)
+        self.mid_exam.currentIndexChanged.connect(self._load_exam_data)
+        return view
+
+    def refresh_recorded_list(self) -> None:
+        self._recorded_exams = self.store.list_recorded_exams()
+        subject_names = {s.code: s.name for s in self.subject_catalog}
+        self.recorded_table.setRowCount(0)
+        for rec in self._recorded_exams:
+            row = self.recorded_table.rowCount()
+            self.recorded_table.insertRow(row)
+            subj_label = (
+                f"{rec.subject_code} — {subject_names[rec.subject_code]}"
+                if rec.subject_code in subject_names
+                else rec.subject_code
+            )
+            values = (
+                rec.academic_year,
+                _semester_label(rec.semester),
+                rec.shift,
+                subj_label,
+                rec.mid_exam,
+                str(rec.student_count),
+            )
+            for col, text in enumerate(values):
+                item = QTableWidgetItem(text)
+                if col in (0, 1, 2, 4, 5):
+                    item.setTextAlignment(Qt.AlignCenter)
+                if col in (3, 5):
+                    font = item.font()
+                    font.setBold(True)
+                    item.setFont(font)
+                self.recorded_table.setItem(row, col, item)
+        self.recorded_count_label.setText(f"{len(self._recorded_exams)} recorded paper(s)")
+
+    def show_recorded_list(self) -> None:
+        self.refresh_recorded_list()
+        self.view_stack.setCurrentWidget(self.list_view)
+
+    def open_add_co_entry(self) -> None:
+        self._load_exam_data()
+        self.view_stack.setCurrentWidget(self.entry_view)
+
+    def _open_selected_recorded_exam(self) -> None:
+        row = self.recorded_table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "CO Marks Entry", "Select a recorded paper to open.")
+            return
+        self.open_recorded_exam(row)
+
+    def open_recorded_exam(self, row: int) -> None:
+        if row < 0 or row >= len(self._recorded_exams):
+            return
+        rec = self._recorded_exams[row]
+        self.year.blockSignals(True)
+        self.year.setCurrentText(rec.academic_year)
+        self.year.blockSignals(False)
+        self.shift.blockSignals(True)
+        self.shift.setCurrentText(rec.shift)
+        self.shift.blockSignals(False)
+        self.semester.blockSignals(True)
+        sem_idx = self.semester.findData(rec.semester)
+        if sem_idx >= 0:
+            self.semester.setCurrentIndex(sem_idx)
+        self.semester.blockSignals(False)
+
+        subjects = [s for s in self.subject_catalog if s.semester == rec.semester]
+        self.subject.blockSignals(True)
+        self.subject.clear()
+        for subj in subjects:
+            self.subject.addItem(f"{subj.code} — {subj.name}", subj.code)
+        subj_idx = self.subject.findData(rec.subject_code)
+        if subj_idx >= 0:
+            self.subject.setCurrentIndex(subj_idx)
+        self.subject.blockSignals(False)
+
+        exams = exams_for_subject(rec.subject_code, rec.semester)
+        self.mid_exam.blockSignals(True)
+        self.mid_exam.clear()
+        self.mid_exam.addItems(list(exams))
+        if rec.mid_exam in exams:
+            self.mid_exam.setCurrentText(rec.mid_exam)
+        self.mid_exam.blockSignals(False)
+
+        self._load_exam_data()
+        self.view_stack.setCurrentWidget(self.entry_view)
+
+    def delete_selected_exam(self) -> None:
+        row = self.recorded_table.currentRow()
+        if row < 0 or row >= len(self._recorded_exams):
+            return
+        rec = self._recorded_exams[row]
+        answer = QMessageBox.question(
+            self,
+            "Delete recorded paper",
+            f"Delete recorded marks for {rec.subject_code} · {rec.mid_exam} ({rec.academic_year})?",
+        )
+        if answer != QMessageBox.Yes:
+            return
+        self.store.delete_exam(
+            rec.academic_year,
+            rec.semester,
+            rec.shift,
+            rec.subject_code,
+            rec.mid_exam,
+        )
+        self.refresh_recorded_list()
+
+    def _exam_key(self) -> tuple[str, int, str, str, str] | None:
+        year = self.year.currentText().strip()
+        sem = self.semester.currentData()
+        shift = self.shift.currentText().strip()
+        subj = self.subject.currentData()
+        mid = self.mid_exam.currentText().strip()
+        if not (year and sem and shift and subj and mid):
+            return None
+        return (year, int(sem), shift, str(subj), mid)
+
+    def _semester_changed(self, *_args):
+        sem = self.semester.currentData()
+        subjects = [s for s in self.subject_catalog if s.semester == sem]
+        self.subject.blockSignals(True)
+        self.subject.clear()
+        for subj in subjects:
+            self.subject.addItem(f"{subj.code} — {subj.name}", subj.code)
+        self.subject.setCurrentIndex(0)
+        self.subject.blockSignals(False)
+        self._subject_changed()
+
+    def _subject_changed(self, *_args):
+        sem = self.semester.currentData()
+        subj = str(self.subject.currentData() or "")
+        exams = exams_for_subject(subj, sem)
+        previous_mid = self.mid_exam.currentText()
+        self.mid_exam.blockSignals(True)
+        self.mid_exam.clear()
+        self.mid_exam.addItems(list(exams))
+        if previous_mid in exams:
+            self.mid_exam.setCurrentText(previous_mid)
+        else:
+            self.mid_exam.setCurrentIndex(0)
+        self.mid_exam.blockSignals(False)
+        self._load_exam_data()
+
+    def current_question_cos(self) -> dict[str, str]:
+        return dict(self._question_cos)
+
+    def _refresh_co_summary(self) -> None:
+        if not self._co_format_set:
+            self.co_summary.setText(
+                "CO format not set yet — click 'Set CO format' before adding student marks."
+            )
+            return
+        parts = [f"{q.label}: {self._question_cos[q.key]}" for q in MID_PAPER_QUESTIONS]
+        self.co_summary.setText("  ·  ".join(parts))
+
+    def _load_exam_data(self, *_args):
+        key = self._exam_key()
+        if not key:
+            return
+        self._loading = True
+        try:
+            self._assignment_count = assignment_count_for_exam(key[3], key[4])
+            self._co_format_set = self.store.has_co_format(*key)
+            question_cos, students = self.store.load_exam(*key)
+            self._question_cos = question_cos
+            self._refresh_co_summary()
+            self._students = students
+            self._rebuild_table()
+            if not self._co_format_set:
+                self.exam_status.setText("Set CO format first")
+            elif self._students:
+                self.exam_status.setText(
+                    f"Existing record loaded · {len(self._students)} student(s) (you can add more)"
+                )
+            else:
+                self.exam_status.setText("No students recorded yet")
+            syllabus_rows = list_exam_syllabus(key[3], key[4])
+            if syllabus_rows:
+                entry = syllabus_rows[0]
+                ch = f"  ·  Chapters {entry.chapter_numbers}" if entry.chapter_numbers else ""
+                self.syllabus_hint.setText(
+                    f"Syllabus ({entry.exam_name}): {entry.syllabus_scope}{ch}  ·  {self._assignment_count} assignment(s) (5m each)"
+                )
+            else:
+                self.syllabus_hint.setText(
+                    f"{self._assignment_count} assignment(s) (5m each)"
+                )
+        finally:
+            self._loading = False
+
+    def _assign_start_col(self) -> int:
+        return self._TOTAL_COL + 1
+
+    def _ec_start_col(self) -> int:
+        return self._assign_start_col() + self._assignment_count
+
+    def apply_question_cos(self, question_cos: dict[str, str]) -> None:
+        key = self._exam_key()
+        if not key:
+            return
+        self._question_cos = normalize_question_cos(question_cos)
+        self.store.save_question_cos(*key, self._question_cos)
+        self._co_format_set = True
+        self._refresh_co_summary()
+        self._loading = True
+        try:
+            self._rebuild_table()
+        finally:
+            self._loading = False
+        self.exam_status.setText(f"CO format saved · {len(self._students)} student(s)")
+
+    def edit_co_format(self) -> None:
+        key = self._exam_key()
+        if not key:
+            QMessageBox.information(self, "CO Marks Entry", "Select year, semester, shift, subject, and mid exam first.")
+            return
+        year, sem, _shift, subj, mid = key
+        subtitle = f"{subj}  ·  {_semester_label(sem)}  ·  {mid}  ·  {year}  (shared across shifts)"
+        allowed_cos = co_options_for_exam(subj, mid)
+        dialog = _COFormatDialog(
+            subtitle,
+            self._question_cos,
+            self,
+            allowed_cos=allowed_cos,
+        )
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.apply_question_cos(dialog.question_cos())
+
+    def _rebuild_table(self):
+        q_cos = self.current_question_cos()
+        headers = ["PIN"]
+        headers.extend(f"{q.label}\n{q_cos[q.key]}" for q in MID_PAPER_QUESTIONS)
+        headers.append("Total\n/ 40")
+        headers.extend(f"A{i}\n/5" for i in range(1, self._assignment_count + 1))
+        headers.extend(["EC1", "EC2"])
+
+        self.marks_table.setRowCount(0)
+        self.marks_table.setColumnCount(len(headers))
+        self.marks_table.setHorizontalHeaderLabels(headers)
+
+        header = self.marks_table.horizontalHeader()
+        header.setMinimumSectionSize(42)
+        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        for col in range(1, len(headers)):
+            header.setSectionResizeMode(col, QHeaderView.Stretch)
+
+        for student in self._students:
+            row = self.marks_table.rowCount()
+            self.marks_table.insertRow(row)
+            self._populate_row(row, student, q_cos)
+
+    def _populate_row(
+        self,
+        row: int,
+        student: StudentCOMarks,
+        q_cos: dict[str, str],
+    ) -> None:
+        pin_item = QTableWidgetItem(student.pin)
+        pin_item.setFlags(pin_item.flags() & ~Qt.ItemIsEditable)
+        pin_item.setTextAlignment(Qt.AlignCenter)
+        pin_font = pin_item.font()
+        pin_font.setBold(True)
+        pin_item.setFont(pin_font)
+        self.marks_table.setItem(row, 0, pin_item)
+
+        for idx, q in enumerate(MID_PAPER_QUESTIONS):
+            val = student.marks.get(q.key)
+            item = QTableWidgetItem(format_mark(val))
+            item.setTextAlignment(Qt.AlignCenter)
+            self.marks_table.setItem(row, self._FIXED_COLS + idx, item)
+
+        self._update_row_totals(row, student, q_cos)
+
+        assign_col = self._assign_start_col()
+        assign_bg = QColor("#F0FDF4")
+        assign_fg = QColor("#166534")
+        for idx in range(self._assignment_count):
+            a_key = f"A{idx + 1}"
+            item = QTableWidgetItem(format_mark(student.assignments.get(a_key)))
+            item.setTextAlignment(Qt.AlignCenter)
+            item.setBackground(assign_bg)
+            item.setForeground(assign_fg)
+            self.marks_table.setItem(row, assign_col + idx, item)
+
+        ec_col = self._ec_start_col()
+        ec_bg = QColor("#FEFCE8")
+        ec_fg = QColor("#854D0E")
+        for idx, ec_val in enumerate((student.ec1, student.ec2)):
+            item = QTableWidgetItem(format_mark(ec_val))
+            item.setTextAlignment(Qt.AlignCenter)
+            item.setBackground(ec_bg)
+            item.setForeground(ec_fg)
+            self.marks_table.setItem(row, ec_col + idx, item)
+
+    def _update_row_totals(
+        self,
+        row: int,
+        student: StudentCOMarks,
+        q_cos: dict[str, str],
+    ) -> None:
+        total, _co_totals = compute_student_totals(q_cos, student.marks)
+        total_item = QTableWidgetItem(format_mark(total))
+        total_item.setTextAlignment(Qt.AlignCenter)
+        total_item.setFlags(total_item.flags() & ~Qt.ItemIsEditable)
+        total_item.setBackground(QColor("#EFF6FF"))
+        total_item.setForeground(QColor("#1E3A8A"))
+        font = total_item.font()
+        font.setBold(True)
+        total_item.setFont(font)
+        self.marks_table.setItem(row, self._TOTAL_COL, total_item)
+
+    def _on_cell_changed(self, row: int, col: int):
+        if self._loading or row < 0 or row >= len(self._students):
+            return
+        key = self._exam_key()
+        if not key:
+            return
+        student = self._students[row]
+        item = self.marks_table.item(row, col)
+        if item is None:
+            return
+
+        assign_col = self._assign_start_col()
+        ec_col = self._ec_start_col()
+
+        # Question marks
+        if self._FIXED_COLS <= col < self._TOTAL_COL:
+            q = MID_PAPER_QUESTIONS[col - self._FIXED_COLS]
+            try:
+                parsed = parse_mark(item.text(), q.max_marks)
+            except ValueError as exc:
+                QMessageBox.warning(self, "Invalid marks", f"Question {q.label}: {exc}")
+                self._loading = True
+                try:
+                    item.setText(format_mark(student.marks.get(q.key)))
+                finally:
+                    self._loading = False
+                return
+            new_marks = dict(student.marks)
+            new_marks[q.key] = parsed
+            updated = StudentCOMarks(
+                pin=student.pin,
+                marks=new_marks,
+                assignments=dict(student.assignments),
+                ec1=student.ec1,
+                ec2=student.ec2,
+            )
+            self._students[row] = updated
+            self._loading = True
+            try:
+                item.setText(format_mark(parsed))
+                self._update_row_totals(row, updated, self.current_question_cos())
+            finally:
+                self._loading = False
+            self.store.upsert_student_marks(
+                *key, updated.pin, updated.marks, updated.assignments
+            )
+            self.exam_status.setText(f"Saved {updated.pin}")
+            return
+
+        # Assignment marks
+        if assign_col <= col < ec_col:
+            idx = col - assign_col + 1
+            a_key = f"A{idx}"
+            try:
+                parsed = parse_mark(item.text(), ASSIGNMENT_MAX_MARKS)
+            except ValueError as exc:
+                QMessageBox.warning(self, "Invalid marks", f"Assignment {idx}: {exc}")
+                self._loading = True
+                try:
+                    item.setText(format_mark(student.assignments.get(a_key)))
+                finally:
+                    self._loading = False
+                return
+            new_assignments = dict(student.assignments)
+            new_assignments[a_key] = parsed
+            updated = StudentCOMarks(
+                pin=student.pin,
+                marks=dict(student.marks),
+                assignments=new_assignments,
+                ec1=student.ec1,
+                ec2=student.ec2,
+            )
+            self._students[row] = updated
+            self._loading = True
+            try:
+                item.setText(format_mark(parsed))
+            finally:
+                self._loading = False
+            self.store.upsert_student_marks(
+                *key, updated.pin, updated.marks, updated.assignments
+            )
+            self.exam_status.setText(f"Saved {updated.pin} ({a_key})")
+            return
+
+        # Common EC1 / EC2 marks
+        if ec_col <= col < ec_col + 2:
+            ec_label = "EC1" if col == ec_col else "EC2"
+            prev = student.ec1 if col == ec_col else student.ec2
+            try:
+                parsed = parse_mark(item.text(), EC_MAX_MARKS)
+            except ValueError as exc:
+                QMessageBox.warning(self, "Invalid marks", f"{ec_label}: {exc}")
+                self._loading = True
+                try:
+                    item.setText(format_mark(prev))
+                finally:
+                    self._loading = False
+                return
+            new_ec1 = parsed if col == ec_col else student.ec1
+            new_ec2 = parsed if col == ec_col + 1 else student.ec2
+            updated = StudentCOMarks(
+                pin=student.pin,
+                marks=dict(student.marks),
+                assignments=dict(student.assignments),
+                ec1=new_ec1,
+                ec2=new_ec2,
+            )
+            self._students[row] = updated
+            self._loading = True
+            try:
+                item.setText(format_mark(parsed))
+            finally:
+                self._loading = False
+            self.store.upsert_student_ec(updated.pin, new_ec1, new_ec2)
+            self.exam_status.setText(f"Saved common {ec_label} for {updated.pin}")
+
+    def _prompt_student_marks(
+        self,
+        pin: str,
+        key: tuple[str, int, str, str, str],
+        q_cos: dict[str, str],
+        existing_student: StudentCOMarks | None = None,
+    ) -> tuple[dict[str, float | None], dict[str, float | None], float | None, float | None] | None:
+        year, sem, shift, subj, mid = key
+        subtitle = f"{subj}  ·  {_semester_label(sem)}  ·  {shift}  ·  {mid}  ·  {year}"
+        existing_ec = (
+            (existing_student.ec1, existing_student.ec2)
+            if existing_student is not None
+            else self.store.get_student_ec(pin)
+        )
+        dialog = _StudentMarksDialog(
+            pin,
+            subtitle,
+            q_cos,
+            self,
+            assignment_count=self._assignment_count,
+            existing_ec=existing_ec,
+            existing_marks=existing_student.marks if existing_student else None,
+            existing_assignments=existing_student.assignments if existing_student else None,
+            submit_label="Save marks" if existing_student else "Add student",
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return (
+            dialog.parsed_marks,
+            dialog.parsed_assignments,
+            dialog.parsed_ec1,
+            dialog.parsed_ec2,
+        )
+
+    def add_student(self):
+        key = self._exam_key()
+        if not key:
+            QMessageBox.information(self, "CO Marks Entry", "Select year, semester, shift, subject, and mid exam first.")
+            return
+        if not self._co_format_set:
+            QMessageBox.warning(
+                self,
+                "CO format required",
+                "Please set and save the CO format for this mid paper before adding student marks.",
+            )
+            return
+        pin = self.pin_input.text().strip()
+        if not pin:
+            QMessageBox.warning(self, "Student PIN", "Enter a student PIN number.")
+            return
+        existing = next(
+            (s for s in self._students if s.pin.casefold() == pin.casefold()),
+            None,
+        )
+        q_cos = self.current_question_cos()
+        result = self._prompt_student_marks(pin, key, q_cos, existing_student=existing)
+        if result is None:
+            return
+        entered_marks, entered_assignments, ec1, ec2 = result
+        target_pin = existing.pin if existing else pin
+        self.store.save_question_cos(*key, q_cos)
+        self.store.upsert_student_marks(
+            *key,
+            target_pin,
+            entered_marks,
+            entered_assignments,
+            ec1=ec1,
+            ec2=ec2,
+            update_ec=True,
+        )
+        self.pin_input.clear()
+        self._load_exam_data()
+        for row, s in enumerate(self._students):
+            if s.pin.casefold() == target_pin.casefold():
+                self.marks_table.setCurrentCell(row, 0)
+                break
+        verb = "Updated" if existing else "Added"
+        self.exam_status.setText(f"{verb} {target_pin} · {len(self._students)} student(s)")
+
+    def edit_selected_student(self):
+        row = self.marks_table.currentRow()
+        if row < 0 or row >= len(self._students):
+            QMessageBox.information(self, "CO Marks Entry", "Select a student row to edit.")
+            return
+        if not self._co_format_set:
+            QMessageBox.warning(
+                self,
+                "CO format required",
+                "Please set and save the CO format for this mid paper before editing student marks.",
+            )
+            return
+        key = self._exam_key()
+        if not key:
+            return
+        existing = self._students[row]
+        q_cos = self.current_question_cos()
+        result = self._prompt_student_marks(existing.pin, key, q_cos, existing_student=existing)
+        if result is None:
+            return
+        entered_marks, entered_assignments, ec1, ec2 = result
+        self.store.upsert_student_marks(
+            *key,
+            existing.pin,
+            entered_marks,
+            entered_assignments,
+            ec1=ec1,
+            ec2=ec2,
+            update_ec=True,
+        )
+        self._load_exam_data()
+        for r, s in enumerate(self._students):
+            if s.pin.casefold() == existing.pin.casefold():
+                self.marks_table.setCurrentCell(r, 0)
+                break
+        self.exam_status.setText(f"Updated {existing.pin} · {len(self._students)} student(s)")
+
+    def delete_selected_student(self):
+        row = self.marks_table.currentRow()
+        if row < 0 or row >= len(self._students):
+            return
+        key = self._exam_key()
+        if not key:
+            return
+        pin = self._students[row].pin
+        self.store.delete_student_marks(*key, pin)
+        self._load_exam_data()
+        self.exam_status.setText(f"Removed {pin}")
+
+    def export_csv(self):
+        key = self._exam_key()
+        if not key or not self._students:
+            QMessageBox.information(self, "Export CSV", "Add at least one student before exporting.")
+            return
+        year, sem, shift, subj, mid = key
+        default_name = f"{subj}_{mid.replace(' ', '_')}_{year}.csv"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export CO marks as CSV", default_name, "CSV files (*.csv)"
+        )
+        if not path:
+            return
+        q_cos = self.current_question_cos()
+        used_cos = tuple(co for co in CO_OPTIONS if co in q_cos.values()) or ("CO1",)
+        assign_keys = [f"A{i}" for i in range(1, self._assignment_count + 1)]
+        header = (
+            ["Year", "Semester", "Shift", "Subject", "Mid", "PIN"]
+            + [f"Q{q.label} ({q_cos[q.key]})" for q in MID_PAPER_QUESTIONS]
+            + ["Total / 40"]
+            + list(used_cos)
+            + [f"Assignment {i} / 5" for i in range(1, self._assignment_count + 1)]
+            + ["EC1", "EC2"]
+        )
+        with open(path, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(header)
+            for student in self._students:
+                total, co_totals = compute_student_totals(q_cos, student.marks)
+                writer.writerow(
+                    [year, sem, shift, subj, mid, student.pin]
+                    + [format_mark(student.marks.get(q.key)) for q in MID_PAPER_QUESTIONS]
+                    + [format_mark(total)]
+                    + [format_mark(co_totals.get(co, 0.0)) for co in used_cos]
+                    + [format_mark(student.assignments.get(k)) for k in assign_keys]
+                    + [format_mark(student.ec1), format_mark(student.ec2)]
+                )
+        QMessageBox.information(self, "Export CSV", f"Saved CO marks to:\n{path}")
+
+
 class PlaceholderPage(QWidget):
     _DESCRIPTIONS = {
-        "co_entry": (
-            "CO Marks Entry",
-            "Course outcome mapping and internal assessment mark entry.",
-            "This module will connect directly to the indexed C-23 syllabus topics and CO labels stored in cms.db.",
-        ),
         "admission": (
             "Admissions",
             "Student intake, cohort assignment, and admission records.",
@@ -1576,7 +2699,8 @@ class CMSWindow(QMainWindow):
         self.pages["dashboard"] = self.dashboard
         self.pages["timetable"] = TimetablePage(self.service)
         self.pages["question_paper"] = QuestionPaperPage()
-        for key, _, _ in MODULES[3:]:
+        self.pages["co_entry"] = COMarksEntryPage()
+        for key, _, _ in MODULES[4:]:
             self.pages[key] = PlaceholderPage(key)
         for page in self.pages.values():
             page.setObjectName("PageSurface")
@@ -1599,6 +2723,8 @@ class CMSWindow(QMainWindow):
         self.stack.setCurrentIndex(index)
         if key == "dashboard":
             self.dashboard.refresh_summary()
+        elif key == "co_entry":
+            self.pages["co_entry"].refresh_recorded_list()
         for item, btn in self.nav_buttons.items():
             selected = item == key
             btn.setChecked(selected)
@@ -1641,6 +2767,8 @@ class CMSWindow(QMainWindow):
 
 
 def apply_theme(app: QApplication):
+    if hasattr(app.styleHints(), "setColorScheme"):
+        app.styleHints().setColorScheme(Qt.ColorScheme.Light)
     app.setFont(QFont("Segoe UI", 10))
     app.setStyleSheet("""
         * { font-family: "Segoe UI"; }
@@ -1665,8 +2793,10 @@ def apply_theme(app: QApplication):
         #PageTitle { color: #182436; font-size: 21pt; font-weight: 800; letter-spacing: -0.4px; }
         #PageSubtitle, #Muted { color: #5B6B82; font-size: 9.5pt; }
         #SectionTitle { color: #182436; font-size: 11.5pt; font-weight: 750; }
-        QFrame#Card { background: #FFFFFF; border: 1px solid #D8E1EC; border-radius: 12px; }
+        QFrame#Card { background: #FFFFFF; border: 1px solid #D0DBE8; border-radius: 12px; }
         #CardTitle { color: #1E293B; font-size: 11pt; font-weight: 750; }
+        #DialogSection { color: #1E293B; background: #F1F5F9; border: 1px solid #E2E8F0; border-radius: 7px; padding: 6px 10px; font-size: 9.5pt; font-weight: 750; }
+        #IconBadge { background: #EEF2FF; border: 1px solid #D7E0FB; border-radius: 9px; min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px; }
         #ModuleTitle { color: #182436; font-size: 13pt; font-weight: 800; }
         #MetricLine { color: #334155; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 8px 12px; font-size: 9pt; font-weight: 600; }
         #StatusPill { color: #0E7C6B; background: #E3F5F1; border: 1px solid #B6E3DA; border-radius: 6px; padding: 3px 8px; font-size: 7.5pt; font-weight: 800; letter-spacing: 0.6px; }
@@ -1702,16 +2832,18 @@ def apply_theme(app: QApplication):
         QToolButton { color: #334155; background: #F4F7FA; border: 1px solid #CFD9E5; border-radius: 8px; padding: 6px; }
         QToolButton:hover { background: #E8EEF5; border-color: #B4C3D4; }
         QToolButton:pressed { background: #DCE5F0; }
-        QTabWidget::pane { background: transparent; border: 0; top: -1px; }
-        QTabBar { border-bottom: 1px solid #D8E1EC; }
-        QTabBar::tab { color: #5B6B82; background: transparent; padding: 10px 16px; border-bottom: 2px solid transparent; font-weight: 700; }
-        QTabBar::tab:hover { color: #182436; background: #E6ECF4; }
-        QTabBar::tab:selected { color: #3152D8; border-bottom: 2px solid #3152D8; }
-        QTableWidget { background: #FFFFFF; alternate-background-color: #F8FAFC; color: #1E293B; border: 1px solid #D5DFEA; border-radius: 10px; gridline-color: #E8EEF5; selection-background-color: #EEF2FF; selection-color: #1E3A8A; outline: 0; }
-        QTableWidget::item { min-height: 32px; padding: 6px 10px; border-bottom: 1px solid #EEF2F6; }
-        QTableWidget::item:selected { background: #EEF2FF; color: #1E3A8A; }
+        QTabWidget::pane { background: transparent; border: 0; margin-top: 6px; }
+        QTabBar { border: 0; }
+        QTabBar::tab { color: #5B6B82; background: transparent; padding: 8px 15px; margin-right: 6px; border: 1px solid transparent; border-radius: 8px; font-weight: 700; }
+        QTabBar::tab:hover { color: #182436; background: #E4ECF4; }
+        QTabBar::tab:selected { color: #3152D8; background: #FFFFFF; border: 1px solid #C9D5E2; }
+        QTableWidget { background: #FFFFFF; alternate-background-color: #F1F5F9; color: #182436; border: 1px solid #C5D2E0; border-radius: 10px; gridline-color: #D5DFEA; selection-background-color: #DBEAFE; selection-color: #1E3A8A; outline: 0; }
+        QTableWidget::item { min-height: 32px; padding: 6px 10px; border-bottom: 1px solid #D5DFEA; }
+        QTableWidget::item:hover { background: #EEF2FF; }
+        QTableWidget::item:selected { background: #DBEAFE; color: #1E3A8A; }
+        QTableWidget#MarksTable::item { padding: 4px 5px; }
         QHeaderView { border: 0; }
-        QHeaderView::section { color: #475569; background: #F1F5F9; border: 0; border-bottom: 1px solid #D8E1EC; padding: 10px; font-size: 9pt; font-weight: 750; }
+        QHeaderView::section { color: #1E293B; background: #E2E8F0; border: 0; border-right: 1px solid #CBD5E1; border-bottom: 2px solid #94A3B8; padding: 8px 6px; font-size: 9pt; font-weight: 750; }
         QScrollBar:vertical { background: #EEF3F8; width: 10px; margin: 2px; border-radius: 5px; }
         QScrollBar::handle:vertical { background: #BDCAD8; min-height: 28px; border-radius: 5px; }
         QScrollBar::handle:vertical:hover { background: #94A6BA; }
@@ -1726,8 +2858,9 @@ def apply_theme(app: QApplication):
         QProgressBar { background: #E7EDF4; color: #334155; border: 1px solid #D5DFEA; border-radius: 6px; text-align: center; min-height: 10px; }
         QProgressBar::chunk { background: #3152D8; border-radius: 5px; }
         QStatusBar { color: #5B6B82; background: #FFFFFF; border-top: 1px solid #D8E1EC; }
-        QMessageBox { background: #FFFFFF; color: #182436; }
-        QMessageBox QLabel { color: #182436; }
+        QToolTip { background: #142239; color: #F8FAFC; border: 1px solid #2B3F5C; padding: 5px 8px; border-radius: 6px; font-size: 8.5pt; }
+        QDialog, QMessageBox { background: #FFFFFF; color: #182436; }
+        QDialog QLabel, QMessageBox QLabel { color: #182436; }
     """)
 
 

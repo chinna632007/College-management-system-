@@ -301,109 +301,39 @@ class TestMidtermPaperBuilder(unittest.TestCase):
             paper,
         )
 
-    def test_upgrades_catalog_and_topic_mappings_from_schema_version_four(self) -> None:
+    def test_exam_syllabus_references_exam_types(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             bank_path = Path(directory) / "cms.db"
-            self._create_question_bank(bank_path)
-            select_question_bank_paper(("1.1", "1.2"), "Medium", bank_path)
-            connection = sqlite3.connect(bank_path)
-            try:
-                catalog_path = (
-                    Path(__file__).resolve().parents[1]
-                    / "question_paper"
-                    / "dcme_subject_topics.json"
-                )
-                catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-                for topic in catalog["topics"]:
-                    connection.execute(
-                        """
-                        UPDATE subject_topics
-                        SET topic_code = ?, parent_topic_code = ?
-                        WHERE subject_code = ? AND sort_order = ?
-                        """,
-                        (
-                            topic["source_code"],
-                            topic.get("parent_source_code"),
-                            topic["subject_code"],
-                            topic["sort_order"],
-                        ),
-                    )
-                connection.execute("DELETE FROM question_bank_metadata")
-                connection.execute("INSERT INTO question_bank_metadata VALUES (4)")
-                connection.execute(
-                    """
-                    UPDATE question_bank_topic_map
-                    SET topic_id = (
-                        SELECT id FROM subject_topics
-                        WHERE subject_code = 'CM-404' AND topic_code = '1.1'
-                    ), mapping_method = 'code_match', mapping_note = NULL
-                    WHERE bank_topic_code = '1.1'
-                    """
-                )
-                connection.execute(
-                    """
-                    UPDATE subject_topics SET title = 'Outdated title'
-                    WHERE subject_code = 'CM-404' AND topic_code = '1.15'
-                    """
-                )
-                connection.commit()
-            finally:
-                connection.close()
-
             list_master_subjects(bank_path)
             connection = sqlite3.connect(bank_path)
             try:
-                version = connection.execute(
-                    "SELECT version FROM question_bank_metadata"
-                ).fetchone()[0]
-                mapping = connection.execute(
+                tables = {
+                    r[0]
+                    for r in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type = 'table'"
+                    )
+                }
+                fks = {
+                    (row[2], row[3], row[4])
+                    for row in connection.execute("PRAGMA foreign_key_list(exam_syllabus)")
+                }
+                joined_count = connection.execute(
                     """
-                    SELECT t.topic_code, m.mapping_method
-                    FROM question_bank_topic_map m
-                    JOIN subject_topics t ON t.id = m.topic_id
-                    WHERE m.bank_topic_code = '1.1'
-                    """
-                ).fetchone()
-                constructor_title = connection.execute(
-                    """
-                    SELECT title FROM subject_topics
-                    WHERE subject_code = 'CM-404' AND topic_code = '1.15'
+                    SELECT COUNT(*)
+                    FROM exam_syllabus es
+                    JOIN exam_types et ON et.id = es.exam_type_id
+                    JOIN subjects s
+                      ON s.curriculum = es.curriculum AND s.subject_code = es.subject_code
                     """
                 ).fetchone()[0]
-                nonnull_topic_codes = connection.execute(
-                    "SELECT COUNT(*) FROM subject_topics WHERE topic_code IS NOT NULL"
-                ).fetchone()[0]
-                curriculum = connection.execute(
-                    "SELECT curriculum FROM subjects WHERE subject_code = 'CM-404'"
-                ).fetchone()[0]
-                matrix_topic = next(
-                    topic
-                    for topic in catalog["topics"]
-                    if topic["subject_code"] == "CM-102"
-                    and topic["source_code"] == "1.10"
-                )
-                imported_matrix_title = connection.execute(
-                    """
-                    SELECT title FROM subject_topics
-                    WHERE subject_code = ? AND topic_code = ?
-                    """,
-                    ("CM-102", "1.10"),
-                ).fetchone()[0]
+                fk_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
             finally:
                 connection.close()
 
-        self.assertEqual(version, 8)
-        self.assertEqual(mapping, ("1.0", "content_match"))
-        self.assertEqual(
-            constructor_title,
-            "Explain usage of constructors with an example programs.",
-        )
-        self.assertEqual(
-            nonnull_topic_codes,
-            sum(topic["topic_code"] is not None for topic in catalog["topics"]),
-        )
-        self.assertEqual(curriculum, "C23")
-        self.assertEqual(imported_matrix_title, matrix_topic["title"])
+        self.assertFalse(any(name.endswith("_mast") for name in tables))
+        self.assertIn(("exam_types", "exam_type_id", "id"), fks)
+        self.assertEqual(joined_count, 49)
+        self.assertEqual(fk_errors, [])
 
     def test_imports_question_bank_into_the_cms_database_once(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -503,12 +433,12 @@ class TestMidtermPaperBuilder(unittest.TestCase):
                     "SELECT version FROM question_bank_metadata"
                 ).fetchone()[0]
                 catalog_topic_count = connection.execute(
-                    "SELECT COUNT(*) FROM subject_topics"
+                    "SELECT COUNT(*) FROM topics"
                 ).fetchone()[0]
                 course_outcomes = connection.execute(
                     """
                     SELECT DISTINCT course_outcome
-                    FROM subject_topics
+                    FROM topics
                     WHERE subject_code = 'CM-102' AND course_outcome IS NOT NULL
                     ORDER BY course_outcome
                     """
@@ -516,14 +446,14 @@ class TestMidtermPaperBuilder(unittest.TestCase):
                 java_chapter_outcomes = connection.execute(
                     """
                     SELECT topic_index, course_outcome
-                    FROM subject_topics
+                    FROM topics
                     WHERE subject_code = 'CM-404'
                       AND topic_index IN ('1.0', '2.0')
                     ORDER BY topic_index
                     """
                 ).fetchall()
                 nonnull_topic_codes = connection.execute(
-                    "SELECT COUNT(*) FROM subject_topics WHERE topic_code IS NOT NULL"
+                    "SELECT COUNT(*) FROM topics WHERE topic_code IS NOT NULL"
                 ).fetchone()[0]
                 curriculum_values = connection.execute(
                     "SELECT DISTINCT curriculum FROM subjects"
@@ -537,7 +467,7 @@ class TestMidtermPaperBuilder(unittest.TestCase):
                         """
                         SELECT m.bank_topic_code, t.topic_code, m.mapping_method
                         FROM question_bank_topic_map m
-                        JOIN subject_topics t ON t.id = m.topic_id
+                        JOIN topics t ON t.id = m.topic_id
                         WHERE m.bank_topic_code IN (
                             '1.4', '1.11', '1.12', '2.10', '3.9', '3.10'
                         )
@@ -547,14 +477,21 @@ class TestMidtermPaperBuilder(unittest.TestCase):
                 existing_schedule = connection.execute(
                     "SELECT name FROM timetable_schedules WHERE id = 1"
                 ).fetchone()[0]
+                legacy_tables = {
+                    r[0]
+                    for r in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%_mast'"
+                    )
+                }
             finally:
                 connection.close()
 
+            self.assertEqual(legacy_tables, set())
             self.assertEqual(
                 imported_rows,
                 {table: len(rows) for table, rows in seed_data.items()},
             )
-            self.assertEqual(version, 8)
+            self.assertEqual(version, 10)
             self.assertEqual(catalog_topic_count, len(catalog_data["topics"]))
             self.assertEqual(
                 course_outcomes,
@@ -583,216 +520,28 @@ class TestMidtermPaperBuilder(unittest.TestCase):
             )
             self.assertEqual(existing_schedule, "Existing schedule")
 
-    def test_upgrades_schema_five_and_preserves_custom_topics(self) -> None:
+    def test_stores_exam_syllabus_for_each_exam_and_subject(self) -> None:
+        from question_paper import list_exam_syllabus
+
         with tempfile.TemporaryDirectory() as directory:
             database_path = Path(directory) / "cms.db"
-            list_master_subjects(database_path)
-            catalog_path = (
-                Path(__file__).resolve().parents[1]
-                / "question_paper"
-                / "dcme_subject_topics.json"
+            all_rows = list_exam_syllabus(db_path=database_path)
+            self.assertEqual(len(all_rows), 49)
+
+            cm404 = list_exam_syllabus("CM-404", db_path=database_path)
+            self.assertEqual(
+                [(row.exam_name, row.syllabus_scope) for row in cm404],
+                [
+                    ("Mid 1", "From 1.1 to 3.6"),
+                    ("Mid 2", "From 3.7 to 5.14"),
+                ],
             )
-            catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-            legacy_locations = catalog["schema5_topic_locations"]
-            connection = sqlite3.connect(database_path)
-            try:
-                connection.execute("PRAGMA foreign_keys = OFF")
-                connection.execute("DROP TABLE question_bank_topic_map")
-                connection.execute("DROP TABLE subject_topics")
-                connection.execute(
-                    """
-                    CREATE TABLE subject_topics_v5 (
-                        id INTEGER PRIMARY KEY,
-                        subject_code TEXT NOT NULL,
-                        topic_code TEXT,
-                        parent_topic_code TEXT,
-                        parent_topic_id INTEGER,
-                        title TEXT NOT NULL,
-                        sort_order INTEGER NOT NULL,
-                        source_page INTEGER NOT NULL,
-                        UNIQUE(subject_code, topic_code),
-                        FOREIGN KEY(subject_code) REFERENCES subjects(subject_code),
-                        FOREIGN KEY(parent_topic_id) REFERENCES subject_topics_v5(id)
-                    )
-                    """
-                )
-                connection.executemany(
-                    """
-                    INSERT INTO subject_topics_v5
-                        (id, subject_code, topic_code, parent_topic_code,
-                         parent_topic_id, title, sort_order, source_page)
-                    VALUES (?, ?, NULL, NULL, NULL, 'Legacy topic', ?, ?)
-                    """,
-                    [
-                        (
-                            index,
-                            location["subject_code"],
-                            location["sort_order"],
-                            location["source_page"],
-                        )
-                        for index, location in enumerate(legacy_locations, start=1)
-                    ],
-                )
-                connection.execute(
-                    "ALTER TABLE subject_topics_v5 RENAME TO subject_topics"
-                )
-                connection.execute(
-                    """
-                    INSERT INTO subject_topics
-                        (subject_code, topic_code, parent_topic_code,
-                         parent_topic_id, title, sort_order, source_page)
-                    VALUES ('CM-404', NULL, NULL, NULL,
-                            'Custom topic to preserve', 9999, 0)
-                    """
-                )
-                connection.execute(
-                    """
-                    CREATE TABLE question_bank_topic_map (
-                        bank_topic_code TEXT NOT NULL,
-                        subject_code TEXT NOT NULL,
-                        topic_id INTEGER NOT NULL,
-                        mapping_method TEXT NOT NULL,
-                        mapping_note TEXT,
-                        PRIMARY KEY(subject_code, bank_topic_code),
-                        FOREIGN KEY(topic_id) REFERENCES subject_topics(id)
-                    )
-                    """
-                )
-                connection.execute("UPDATE question_bank_metadata SET version = 5")
-                connection.commit()
-            finally:
-                connection.close()
+            self.assertEqual(cm404[0].chapter_numbers, "1, 2, 3")
+            self.assertEqual(cm404[1].chapter_numbers, "3, 4, 5")
 
-            list_master_subjects(database_path)
-            connection = sqlite3.connect(database_path)
-            try:
-                version = connection.execute(
-                    "SELECT version FROM question_bank_metadata"
-                ).fetchone()[0]
-                topic_count = connection.execute(
-                    "SELECT COUNT(*) FROM subject_topics"
-                ).fetchone()[0]
-                custom_topic = connection.execute(
-                    """
-                    SELECT topic_index, topic_type
-                    FROM subject_topics
-                    WHERE title = 'Custom topic to preserve'
-                    """
-                ).fetchone()
-                programming_language = connection.execute(
-                    """
-                    SELECT programming_language FROM subjects
-                    WHERE subject_code = 'CM-404'
-                    """
-                ).fetchone()[0]
-                mapping_count = connection.execute(
-                    "SELECT COUNT(*) FROM question_bank_topic_map"
-                ).fetchone()[0]
-                violations = connection.execute("PRAGMA foreign_key_check").fetchall()
-            finally:
-                connection.close()
-
-        self.assertEqual(version, 8)
-        self.assertEqual(topic_count, 2265)
-        self.assertEqual(custom_topic, ("CUSTOM-94", "theory"))
-        self.assertEqual(programming_language, "Java")
-        self.assertEqual(mapping_count, 66)
-        self.assertEqual(violations, [])
-
-    def test_upgrades_schema_six_with_subject_language_defaults(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            database_path = Path(directory) / "cms.db"
-            list_master_subjects(database_path)
-            connection = sqlite3.connect(database_path)
-            try:
-                connection.execute(
-                    """
-                    INSERT INTO subject_topics
-                        (subject_code, topic_code, topic_index, topic_type,
-                         title, sort_order, source_page)
-                    VALUES ('CM-404', NULL, 'CUSTOM-999', 'theory',
-                            'Schema six custom topic', 9999, 0)
-                    """
-                )
-                connection.execute(
-                    "ALTER TABLE subjects DROP COLUMN programming_language"
-                )
-                connection.execute("UPDATE question_bank_metadata SET version = 6")
-                connection.commit()
-            finally:
-                connection.close()
-
-            subjects = list_master_subjects(database_path)
-            connection = sqlite3.connect(database_path)
-            try:
-                version = connection.execute(
-                    "SELECT version FROM question_bank_metadata"
-                ).fetchone()[0]
-                language_column = connection.execute(
-                    """
-                    SELECT COUNT(*) FROM pragma_table_info('subjects')
-                    WHERE name = 'programming_language'
-                    """
-                ).fetchone()[0]
-                topic_count = connection.execute(
-                    "SELECT COUNT(*) FROM subject_topics"
-                ).fetchone()[0]
-                custom_topic = connection.execute(
-                    """
-                    SELECT topic_index FROM subject_topics
-                    WHERE title = 'Schema six custom topic'
-                    """
-                ).fetchone()[0]
-                violations = connection.execute("PRAGMA foreign_key_check").fetchall()
-            finally:
-                connection.close()
-
-        languages = {subject.code: subject.programming_language for subject in subjects}
-        self.assertEqual(version, 8)
-        self.assertEqual(language_column, 1)
-        self.assertEqual(topic_count, 2265)
-        self.assertEqual(custom_topic, "CUSTOM-94")
-        self.assertEqual(languages["CM-404"], "Java")
-        self.assertEqual(languages["CM-505"], "Python")
-        self.assertEqual(violations, [])
-
-    def test_upgrades_schema_seven_with_chapter_course_outcomes(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            database_path = Path(directory) / "cms.db"
-            list_master_subjects(database_path)
-            connection = sqlite3.connect(database_path)
-            try:
-                connection.execute(
-                    "ALTER TABLE subject_topics DROP COLUMN course_outcome"
-                )
-                connection.execute("UPDATE question_bank_metadata SET version = 7")
-                connection.commit()
-            finally:
-                connection.close()
-
-            list_master_subjects(database_path)
-            connection = sqlite3.connect(database_path)
-            try:
-                version = connection.execute(
-                    "SELECT version FROM question_bank_metadata"
-                ).fetchone()[0]
-                course_outcomes = connection.execute(
-                    """
-                    SELECT topic_index, course_outcome
-                    FROM subject_topics
-                    WHERE subject_code = 'CM-102' AND course_outcome IS NOT NULL
-                    ORDER BY sort_order
-                    """
-                ).fetchall()
-            finally:
-                connection.close()
-
-        self.assertEqual(version, 8)
-        self.assertTrue(course_outcomes)
-        self.assertEqual(
-            {outcome for _, outcome in course_outcomes},
-            {f"CO{number}" for number in range(1, 6)},
-        )
+            cm102_mid3 = list_exam_syllabus("CM-102", "Mid 3", db_path=database_path)
+            self.assertEqual(len(cm102_mid3), 1)
+            self.assertEqual(cm102_mid3[0].syllabus_scope, "From L.O. 4.1 to L.O. 5.7")
 
     def test_generates_requested_sections_and_internal_choices(self) -> None:
         paper = build_midterm_paper(

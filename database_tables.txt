@@ -1,0 +1,102 @@
+CMS Database Tables (cms.db)
+============================
+Total tables: 22
+
+--- CORE / MASTER TABLES ---
+
+curriculums (3 rows)
+  Stores curriculum codes and their starting year (C20: 2020, C23: 2023, C26: 2026).
+  Columns: curriculum (PK), start_year (UNIQUE)
+
+staff (5 rows)
+  Stores college staff members used across modules (Anasuya, Veerababu, Pravalika, Pratyusha, Kiran).
+  Columns: staff_id (PK), name, email, max_periods_per_day, is_active
+
+subjects (39 rows)
+  Stores subjects per curriculum, linked to curriculums.
+  Columns: curriculum (PK, FK -> curriculums.curriculum), subject_code (PK), subject_name, semester, course_name, programming_language
+
+exam_types (13 rows)
+  Stores exams conducted per curriculum and semester (Mid 1, Mid 2, Mid 3 for 1st year, End Exam) with max marks.
+  Columns: id (PK), curriculum (FK -> curriculums.curriculum), semester, exam_name, max_marks
+
+topics (2824 rows)
+  Stores syllabus chapters, subtopics, and course outcome (CO) labels per curriculum and subject, linked to subjects.
+  Columns: id (PK), curriculum (FK), subject_code (FK), topic_code, topic_index, topic_type, course_outcome, parent_topic_code, parent_topic_id (self-FK), title, sort_order, source_page
+
+exam_syllabus (49 rows)
+  Stores the unit-test / mid-exam syllabus scope (learning outcomes and chapter numbers) per curriculum, subject, and exam type.
+  Columns: id (PK), curriculum (FK), subject_code (FK), exam_type_id (FK -> exam_types.id), syllabus_scope, lo_start, lo_end, chapter_numbers, topics_summary, source_page
+
+
+--- QUESTION BANK TABLES ---
+
+question_bank (1953 rows)
+  Unified question bank storing all theory and practical questions linked to curriculums, subjects, and topics.
+  Columns: id (PK), curriculum (FK -> curriculums.curriculum), subject_code (FK -> subjects.subject_code), topic_id (FK -> topics.id), topic_type ('theory'/'practical'), question_kind ('blank'/'mcq'/'3m'/'8m'/'10m'/'practical'), marks, difficulty, question, options_json, answer, enabled, source_table, source_id
+
+question_bank_metadata (1 row)
+  Stores the current question-bank/catalog schema version (version 10).
+  Columns: version (PK)
+
+question_bank_topics (66 rows)
+  Stores source topic bucket codes/labels from the imported question bank.
+  Columns: id (PK), topic
+
+question_bank_topic_map (66 rows)
+  Maps question-bank topic codes to syllabus topic IDs in topics.
+  Columns: bank_topic_code (PK), subject_code (PK), topic_id (FK -> topics.id), mapping_method, mapping_note
+
+question_bank_blanks (502 rows)
+  Stores 1-mark fill-in-the-blank questions and answers.
+  Columns: id (PK), chapter, difficulty, topic, question, answer
+
+question_bank_mcqs (389 rows)
+  Stores 1-mark multiple-choice questions, options (A-D), and answers.
+  Columns: id (PK), chapter, difficulty, topic, question, a, b, c, d, answer
+
+question_bank_threemquestions (413 rows)
+  Stores 3-mark short-answer questions.
+  Columns: id (PK), chapter, difficulty, topic, enabled, question, type
+
+question_bank_eightmquestions (230 rows)
+  Stores 8-mark essay/long-answer questions.
+  Columns: id (PK), chapter, difficulty, topic, enabled, question, type
+
+question_bank_tenmquestions (353 rows)
+  Stores 10-mark long-answer questions.
+  Columns: id (PK), chapter, difficulty, topic, enabled, question, type
+
+question_bank_labpracticals (66 rows)
+  Stores lab practical questions.
+  Columns: id (PK), difficulty, question
+
+
+--- CO MARKS ENTRY TABLES ---
+
+co_mid_formats (1 row)
+  Stores the question-to-CO mapping for each mid paper (shared across Shift 1 and Shift 2).
+  Columns: academic_year (PK), semester (PK), subject_code (PK), mid_exam (PK), question_cos_json, updated_at
+
+co_exam_configs (1 row)
+  Stores each recorded mid exam session per academic year, semester, shift, subject, and mid exam.
+  Columns: id (PK), academic_year, semester, shift, subject_code, mid_exam, question_cos_json, updated_at
+
+co_student_marks (1 row)
+  Stores each student's mid-term question marks and assignment marks per exam session (student_name is a legacy unused column).
+  Columns: id (PK), exam_id (FK), pin, student_name, marks_json, updated_at, assignments_json
+
+student_ec_activities (1 row)
+  Stores common extra-curricular activity marks (EC1, EC2) per student PIN, shared across all subjects and mids.
+  Columns: pin (PK), ec1, ec2, updated_at
+
+
+--- TIMETABLE TABLES ---
+
+timetable_workspace (0 rows)
+  Stores the timetable setup (subjects, faculty, class timings, cohorts, rooms) as JSON.
+  Columns: id (PK), data, updated_at
+
+timetable_schedules (0 rows)
+  Stores generated/saved timetable schedules and session entries.
+  Columns: id (PK), term_id, name, status, soft_score, entry_count, sessions, created_at, updated_at, published_at
