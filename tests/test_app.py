@@ -57,7 +57,12 @@ class TestCMSWindow(unittest.TestCase):
         self.assertEqual(self.window.stack.currentIndex(), 2)
 
     def test_all_modules_have_pages(self):
-        self.assertEqual(len(self.window.pages), 7)
+        self.assertEqual(len(self.window.pages), 8)
+
+    def test_reports_page_shows_database_counts(self):
+        reports = self.window.pages["reports"]
+        self.assertEqual(len(reports._metric_labels), 8)
+        self.assertTrue(reports.note.text().startswith("Student totals count distinct PINs"))
 
     def test_every_navigation_route_matches_its_stack_page(self):
         for expected_index, (key, _label, _icon_name) in enumerate(MODULES):
@@ -94,6 +99,8 @@ class TestCMSWindow(unittest.TestCase):
     def test_timetable_keeps_faculty_and_subject_assignments_only(self):
         timetable = self.window.pages["timetable"]
         self.assertEqual(timetable.tabs.count(), 3)
+        self.assertEqual(timetable.tabs.tabBar().minimumHeight(), 54)
+        self.assertEqual(timetable.tabs.tabText(2), "Weekly Timetable")
         self.assertFalse(hasattr(timetable, "staff_email"))
         self.assertFalse(hasattr(timetable, "subject_periods"))
         self.assertIsInstance(timetable.staff_max, SymbolSpinBox)
@@ -110,7 +117,7 @@ class TestCMSWindow(unittest.TestCase):
         self.assertIn("QComboBox::down-arrow", self.app.styleSheet())
         self.assertEqual(
             timetable.palette().color(timetable.backgroundRole()).name(),
-            "#f6f8fc",
+            "#f7f8f4",
         )
 
     def test_question_paper_filters_semesters_subjects_and_chapters(self):
