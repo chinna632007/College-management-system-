@@ -96,7 +96,18 @@ class TestCMSWindow(unittest.TestCase):
 
     def test_question_paper_filters_semesters_subjects_and_chapters(self):
         page = self.window.pages["question_paper"]
+        curriculums = [page.curriculum.itemData(i) for i in range(page.curriculum.count())]
+        self.assertEqual(curriculums, ["C20", "C23", "C26"])
+        self.assertEqual(page.curriculum.currentData(), "C23")
+        semesters = [page.semester.itemData(i) for i in range(1, page.semester.count())]
+        self.assertEqual(semesters, [1, 3, 4, 5])
         self.assertEqual(page.semester.currentData(), 1)
+        self.assertEqual(page.FIXED_DURATION, "1h 45 min")
+        self.assertFalse(hasattr(page, "duration"))
+        self.assertFalse(hasattr(page, "topic_choice"))
+        self.assertFalse(hasattr(page, "added_topics"))
+        self.assertFalse(hasattr(page, "add_custom_topic_button"))
+        self.assertFalse(hasattr(page, "custom_topic_input"))
 
         first_semester_subjects = [
             page.subject.itemData(index)
@@ -107,32 +118,13 @@ class TestCMSWindow(unittest.TestCase):
             [f"CM-{code}" for code in range(101, 112)],
         )
         page.subject.setCurrentIndex(page.subject.findData("CM-106"))
-        self.assertEqual(page.language.currentText(), "C")
+        self.assertEqual(page._selected_language, "C")
+        self.assertIn("LANGUAGE: C", page.language_badge.text())
         page.subject.setCurrentIndex(page.subject.findData("CM-102"))
-        first_course_chapters = [
-            page.topic_choice.itemText(index)
-            for index in range(1, page.topic_choice.count())
-        ]
-        self.assertEqual(
-            first_course_chapters,
-            [
-                "1. Algebra",
-                "2. Trigonometry",
-                "3. Co-ordinate Geometry",
-                "4. Differential Calculus",
-                "5. Applications of Derivatives",
-            ],
-        )
-        self.assertNotIn(
-            "Explain Relations and Functions – examples",
-            first_course_chapters,
-        )
-        page.topic_choice.setCurrentIndex(1)
-        page.add_selected_topic()
-        page.topic_choice.setCurrentIndex(2)
-        page.add_selected_topic()
-        self.assertEqual(page.added_topics.item(0, 1).text(), "CO1")
-        self.assertEqual(page.added_topics.item(1, 1).text(), "CO2")
+        sem1_exams = [page.exam.itemText(i) for i in range(page.exam.count())]
+        self.assertEqual(sem1_exams, ["Mid 1", "Mid 2", "Mid 3"])
+        page.exam.setCurrentText("Mid 3")
+        self.assertIn("From L.O. 4.1 to L.O. 5.7", page.selected_syllabus.text())
 
         page.semester.setCurrentIndex(page.semester.findData(4))
         fourth_semester_subjects = [
@@ -145,57 +137,20 @@ class TestCMSWindow(unittest.TestCase):
         )
 
         page.subject.setCurrentIndex(page.subject.findData("CM-404"))
-        self.assertEqual(page.language.currentText(), "Java")
-        chapter_labels = [
-            page.topic_choice.itemText(index)
-            for index in range(1, page.topic_choice.count())
-        ]
-        self.assertTrue(
-            chapter_labels[0].startswith(
-                "1. Object oriented programming concepts"
-            )
-        )
-        self.assertFalse(any("| theory |" in label for label in chapter_labels))
-
-        chapter_index = next(
-            index
-            for index in range(1, page.topic_choice.count())
-            if page.topic_choice.itemText(index).startswith("1. ")
-        )
-        page.topic_choice.setCurrentIndex(chapter_index)
-        page.add_selected_topic()
-        selected_ids, selected_title, selected_co = page._added_topic_pairs[0]
-        self.assertEqual(len(selected_ids), 1)
-        self.assertEqual(selected_co, "CO1")
-        self.assertIsInstance(page.added_topics, QTableWidget)
-        self.assertFalse(page.added_topics.isHidden())
-        self.assertEqual(page.added_topics.rowCount(), 1)
-        self.assertEqual(page.added_topics.item(0, 0).text(), selected_title)
-        self.assertEqual(page.added_topics.item(0, 1).text(), "CO1")
-        self.assertEqual(page.added_topics.currentItem().text(), selected_title)
-        self.assertTrue(page.remove_topic_button.isEnabled())
-        self.assertFalse(hasattr(page, "add_custom_topic_button"))
-        self.assertFalse(hasattr(page, "custom_topic_input"))
-
-        second_chapter_index = next(
-            index
-            for index in range(1, page.topic_choice.count())
-            if page.topic_choice.itemText(index).startswith("2. ")
-        )
-        page.topic_choice.setCurrentIndex(second_chapter_index)
-        page.add_selected_topic()
-        self.assertEqual(page.added_topics.rowCount(), 2)
-        self.assertEqual(page.added_topics.item(1, 1).text(), "CO2")
-        page.remove_selected_topic()
-        self.assertEqual(page.added_topics.rowCount(), 1)
-        self.assertEqual(page.added_topics.item(0, 0).text(), selected_title)
+        self.assertEqual(page._selected_language, "Java")
+        self.assertIn("LANGUAGE: JAVA", page.language_badge.text())
+        sem4_exams = [page.exam.itemText(i) for i in range(page.exam.count())]
+        self.assertEqual(sem4_exams, ["Mid 1", "Mid 2"])
+        page.exam.setCurrentText("Mid 1")
+        self.assertIn("From 1.1 to 3.6", page.selected_syllabus.text())
+        self.assertTrue(len(page._selected_topic_ids) > 0)
 
         self.assertIsInstance(page.preview, QTextBrowser)
         sample_paper = (
             "MID-TERM EXAMINATION\n"
             "Subject: OOP through Java\n"
-            "Course / Class: DCME — 4th Semester\n"
-            "Duration: 2 Hours    Maximum Marks: 40\n"
+            "Course / Class: DCME (C23) — 4th Semester — Mid 1\n"
+            "Duration: 1h 45 min    Maximum Marks: 40\n"
             "Difficulty Level: Medium\n"
             "SECTION A (16 MARKS)\n"
             "1. Example question [1 mark]"
@@ -235,13 +190,8 @@ class TestCMSWindow(unittest.TestCase):
 
         page.semester.setCurrentIndex(page.semester.findData(5))
         page.subject.setCurrentIndex(page.subject.findData("CM-505"))
-        self.assertEqual(page.language.currentText(), "Python")
-        self.assertTrue(
-            all(
-                not page.topic_choice.itemText(index).startswith("1.1 — ")
-                for index in range(1, page.topic_choice.count())
-            )
-        )
+        self.assertEqual(page._selected_language, "Python")
+        self.assertIn("LANGUAGE: PYTHON", page.language_badge.text())
 
 
 if __name__ == "__main__":

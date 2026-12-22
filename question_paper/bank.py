@@ -1361,3 +1361,39 @@ def list_exam_syllabus(
         )
     finally:
         connection.close()
+
+
+def list_curriculums(
+    db_path: Path | None = None,
+) -> tuple[tuple[str, int], ...]:
+    """Return (curriculum, start_year) pairs ordered by start year."""
+    connection = _open_database(db_path)
+    try:
+        _initialize_question_bank(connection)
+        rows = connection.execute(
+            "SELECT curriculum, start_year FROM curriculums ORDER BY start_year"
+        ).fetchall()
+        return tuple((str(row[0]), int(row[1])) for row in rows)
+    finally:
+        connection.close()
+
+
+def list_exam_semesters(
+    curriculum: str,
+    db_path: Path | None = None,
+) -> tuple[int, ...]:
+    """Return exam semesters configured in exam_types for the given curriculum."""
+    connection = _open_database(db_path)
+    try:
+        _initialize_question_bank(connection)
+        rows = connection.execute(
+            """
+            SELECT DISTINCT semester FROM exam_types
+            WHERE curriculum = ?
+            ORDER BY semester
+            """,
+            (curriculum.strip().upper(),),
+        ).fetchall()
+        return tuple(int(row[0]) for row in rows)
+    finally:
+        connection.close()

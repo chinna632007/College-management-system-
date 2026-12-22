@@ -2,6 +2,8 @@
 
 from .bank import (
     ExamSyllabusEntry,
+    list_curriculums,
+    list_exam_semesters,
     list_exam_syllabus,
     list_master_subjects,
     list_subject_chapters,
@@ -22,6 +24,8 @@ __all__ = [
     "build_midterm_paper",
     "extract_pdf_text",
     "extract_topics",
+    "list_curriculums",
+    "list_exam_semesters",
     "list_exam_syllabus",
     "list_master_subjects",
     "list_subject_chapters",

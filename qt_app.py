@@ -70,6 +70,8 @@ from co_marks import (
 )
 from db import check_connection, get_connection, get_db_path, load_env
 from question_paper import (
+    list_curriculums,
+    list_exam_semesters,
     list_exam_syllabus,
     list_master_subjects,
     list_subject_chapters,
@@ -1109,304 +1111,263 @@ class TimetablePage(QWidget):
 
 
 class QuestionPaperPage(QWidget):
+    """3-stage Exam Paper Generator: inputs -> selected syllabus summary -> question paper."""
+
+    FIXED_DURATION = "1h 45 min"
+
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.pdf_paths: tuple[str, ...] = ()
         self.subject_catalog = list_master_subjects()
-        self._added_topic_pairs: list[tuple[tuple[int, ...], str, str]] = []
+        self._selected_topic_ids: tuple[int, ...] = ()
+        self._selected_topic_titles: tuple[str, ...] = ()
+        self._selected_language: str = ""
         self.pool = QThreadPool.globalInstance()
         self._active_worker = None
+
         root = QVBoxLayout(self)
         root.setContentsMargins(32, 24, 32, 24)
         root.setSpacing(14)
-        root.addWidget(heading("Exam paper generator", "Build a structured 40-mark mid-term paper from topics or lesson PDFs."))
-        body = QHBoxLayout()
-        body.setSpacing(16)
-        root.addLayout(body, 1)
+        root.addWidget(
+            heading(
+                "Exam paper generator",
+                "Select curriculum, semester, subject, and exam to automatically load its syllabus and generate a 40-mark paper (1h 45 min).",
+            )
+        )
 
-        form_card, form = card(self, "Paper settings")
-        form_card.setMinimumWidth(410)
-        form_card.setMaximumWidth(500)
-        form.setSpacing(8)
-        self.course = SymbolComboBox()
-        for course_name in sorted({subject.course for subject in self.subject_catalog}):
-            self.course.addItem(course_name, course_name)
+        # Stage 1: Input fields
+        inputs_card, inputs_box = card(self, "1. Exam inputs")
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(6)
+
+        self.curriculum = SymbolComboBox()
+        for code, start_year in list_curriculums():
+            self.curriculum.addItem(f"{code} ({start_year})", code)
+        default_curr = self.curriculum.findData("C23")
+        if default_curr >= 0:
+            self.curriculum.setCurrentIndex(default_curr)
+
         self.semester = SymbolComboBox()
         self.subject = SymbolComboBox()
-        self.subject.addItem("Select a subject…", None)
-        self.course.currentIndexChanged.connect(self._course_changed)
-        self.semester.currentIndexChanged.connect(self._semester_changed)
-        self.subject.currentIndexChanged.connect(self._subject_changed)
-        self.duration = QLineEdit("2 Hours")
+        self.exam = SymbolComboBox()
         self.difficulty = SymbolComboBox()
         self.difficulty.addItems(["Easy", "Medium", "Hard"])
-        self.topic_choice = SymbolComboBox()
-        self.add_topic_button = make_button("Add", icon_name="plus")
-        self.add_topic_button.clicked.connect(self.add_selected_topic)
-        self.added_topics = QTableWidget(0, 2)
-        self.added_topics.setObjectName("AddedTopics")
-        self.added_topics.setHorizontalHeaderLabels(["Topic", "CO"])
-        self.added_topics.horizontalHeader().setSectionResizeMode(
-            0, QHeaderView.Stretch
-        )
-        self.added_topics.horizontalHeader().setSectionResizeMode(
-            1, QHeaderView.ResizeToContents
-        )
-        self.added_topics.verticalHeader().hide()
-        self.added_topics.setShowGrid(False)
-        self.added_topics.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.added_topics.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.added_topics.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.added_topics.setWordWrap(True)
-        self.added_topics.setMinimumHeight(96)
-        self.added_topics.setMaximumHeight(148)
-        self.added_topics.hide()
-        self.topics_empty = QLabel("No chapters added yet — choose a subject and add chapters above.")
-        self.topics_empty.setObjectName("EmptyHint")
-        self.topics_empty.setWordWrap(True)
-        self.topics_empty.setAlignment(Qt.AlignCenter)
-        self.topics_empty.setMinimumHeight(60)
-        self.remove_topic_button = make_button(
-            "Remove selected", icon_name="trash"
-        )
-        self.remove_topic_button.setEnabled(False)
-        self.remove_topic_button.clicked.connect(self.remove_selected_topic)
-        self.pdf_label = QLabel("No lesson PDFs selected")
-        self.pdf_label.setObjectName("Muted")
-        self.pdf_label.setWordWrap(True)
-        pick = make_button("Lesson PDFs", icon_name="pdf")
-        pick.clicked.connect(self.choose_pdfs)
-        self.programming = QCheckBox("Include programming questions")
-        self.language = SymbolComboBox()
-        self.language.setEditable(True)
-        self.language.addItems(
-            [
-                "C",
-                "C / Embedded C",
-                "HTML, CSS, JavaScript",
-                "Java",
-                "Python",
-                "SQL / PL/SQL",
-            ]
-        )
-        self.language.setCurrentIndex(-1)
 
-        course_lbl = QLabel("Course")
-        course_lbl.setObjectName("FieldLabel")
-        form.addWidget(course_lbl)
-        form.addWidget(self.course)
-
-        subj_lbl = QLabel("Subject")
-        subj_lbl.setObjectName("FieldLabel")
-        form.addWidget(subj_lbl)
-        form.addWidget(self.subject)
-
-        meta_grid = QGridLayout()
-        meta_grid.setHorizontalSpacing(10)
-        meta_grid.setVerticalSpacing(6)
         for col, (label, widget) in enumerate((
+            ("Curriculum", self.curriculum),
             ("Semester", self.semester),
-            ("Duration", self.duration),
+            ("Subject", self.subject),
+            ("Exam", self.exam),
             ("Difficulty", self.difficulty),
         )):
             lbl = QLabel(label)
             lbl.setObjectName("FieldLabel")
-            meta_grid.addWidget(lbl, 0, col)
-            meta_grid.addWidget(widget, 1, col)
-        meta_grid.setColumnStretch(0, 3)
-        meta_grid.setColumnStretch(1, 2)
-        meta_grid.setColumnStretch(2, 2)
-        form.addLayout(meta_grid)
+            grid.addWidget(lbl, 0, col)
+            grid.addWidget(widget, 1, col)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(2, 3)
+        grid.setColumnStretch(3, 1)
+        grid.setColumnStretch(4, 1)
+        inputs_box.addLayout(grid)
 
-        topic_label = QLabel("Choose a chapter")
-        topic_label.setObjectName("FieldLabel")
-        form.addWidget(topic_label)
-        topic_row = QHBoxLayout()
-        topic_row.setSpacing(8)
-        topic_row.addWidget(self.topic_choice, 1)
-        topic_row.addWidget(self.add_topic_button)
-        form.addLayout(topic_row)
-
-        added_row = QHBoxLayout()
-        added_topic_label = QLabel("Selected chapters")
-        added_topic_label.setObjectName("FieldLabel")
-        added_row.addWidget(added_topic_label)
-        added_row.addStretch()
-        added_row.addWidget(self.remove_topic_button)
-        form.addLayout(added_row)
-        form.addWidget(self.topics_empty)
-        form.addWidget(self.added_topics)
-
-        pdf_row = QHBoxLayout()
-        pdf_row.setSpacing(10)
-        pdf_row.addWidget(pick)
-        pdf_row.addWidget(self.pdf_label, 1)
-        form.addLayout(pdf_row)
-
-        form.addWidget(self.programming)
-        lang_row = QHBoxLayout()
-        lang_row.setSpacing(10)
-        language_label = QLabel("Language")
-        language_label.setObjectName("FieldLabel")
-        lang_row.addWidget(language_label)
-        lang_row.addWidget(self.language, 1)
-        form.addLayout(lang_row)
-
-        self._course_changed()
-        form.addStretch()
+        controls_row = QHBoxLayout()
+        controls_row.setSpacing(12)
+        self.programming = QCheckBox("Include programming questions")
+        controls_row.addWidget(self.programming)
+        controls_row.addStretch()
         self.generate_btn = make_button("Generate question paper", True, "sparkle")
         self.generate_btn.clicked.connect(self.generate)
-        form.addWidget(self.generate_btn)
-        body.addWidget(form_card)
+        controls_row.addWidget(self.generate_btn)
+        inputs_box.addLayout(controls_row)
+        root.addWidget(inputs_card)
 
-        preview_card, preview = card(self, "Paper preview")
-        self.preview = QTextBrowser()
-        self.preview.setObjectName("PaperPreview")
-        self.preview.setOpenLinks(False)
-        self._paper_text = ""
-        self.preview.setHtml(_question_paper_html(""))
-        preview.addWidget(self.preview, 1)
-        actions = QHBoxLayout()
-        actions.setSpacing(10)
+        # Stage 2: Selected summary
+        summary_card, summary_box = card(self, "2. Selected exam & syllabus")
+        meta_row = QHBoxLayout()
+        meta_row.setSpacing(10)
+        self.selected_meta = QLabel("Select a subject and exam above.")
+        self.selected_meta.setObjectName("MetricLine")
+        self.selected_meta.setWordWrap(True)
+        self.duration_badge = QLabel(f"DURATION: {self.FIXED_DURATION.upper()}")
+        self.duration_badge.setObjectName("TopbarHint")
+        self.language_badge = QLabel("LANGUAGE: —")
+        self.language_badge.setObjectName("TopbarHint")
+        meta_row.addWidget(self.selected_meta, 1)
+        meta_row.addWidget(self.language_badge)
+        meta_row.addWidget(self.duration_badge)
+        summary_box.addLayout(meta_row)
+
+        self.selected_syllabus = QLabel("")
+        self.selected_syllabus.setObjectName("Muted")
+        self.selected_syllabus.setWordWrap(True)
+        summary_box.addWidget(self.selected_syllabus)
+        root.addWidget(summary_card)
+
+        # Stage 3: Generated question paper
+        preview_card, preview = card(self)
+        preview_hdr = QHBoxLayout()
+        preview_title = QLabel("3. Question paper preview")
+        preview_title.setObjectName("CardTitle")
+        self.preview_badge = QLabel("40 MARKS")
+        self.preview_badge.setObjectName("StatusPill")
         self.export_btn = make_button("Export as text", icon_name="export")
         self.export_btn.clicked.connect(self.export)
         self.export_pdf_btn = make_button("Export PDF", True, "pdf")
         self.export_pdf_btn.clicked.connect(self.export_pdf)
-        actions.addStretch()
-        actions.addWidget(self.export_btn)
-        actions.addWidget(self.export_pdf_btn)
-        preview.addLayout(actions)
-        body.addWidget(preview_card, 1)
+        preview_hdr.addWidget(preview_title)
+        preview_hdr.addSpacing(8)
+        preview_hdr.addWidget(self.preview_badge)
+        preview_hdr.addStretch()
+        preview_hdr.addWidget(self.export_btn)
+        preview_hdr.addWidget(self.export_pdf_btn)
+        preview.addLayout(preview_hdr)
 
-    def _course_changed(self, *_args):
-        course_name = self.course.currentData()
-        semesters = sorted(
-            {
-                subject.semester
-                for subject in self.subject_catalog
-                if subject.course == course_name
-            }
-        )
+        self.preview = QTextBrowser()
+        self.preview.setObjectName("PaperPreview")
+        self.preview.setOpenLinks(False)
+        self.preview.setMinimumHeight(320)
+        self._paper_text = ""
+        self.preview.setHtml(_question_paper_html(""))
+        preview.addWidget(self.preview, 1)
+        root.addWidget(preview_card, 1)
+
+        self.curriculum.currentIndexChanged.connect(self._curriculum_changed)
+        self.semester.currentIndexChanged.connect(self._semester_changed)
+        self.subject.currentIndexChanged.connect(self._subject_changed)
+        self.exam.currentIndexChanged.connect(self._refresh_selection_summary)
+        self.difficulty.currentIndexChanged.connect(self._refresh_selection_summary)
+        self.programming.stateChanged.connect(self._refresh_selection_summary)
+
+        self._curriculum_changed()
+
+    def _curriculum_changed(self, *_args):
+        curriculum_code = str(self.curriculum.currentData() or "")
+        semesters = list_exam_semesters(curriculum_code) if curriculum_code else ()
         self.semester.blockSignals(True)
         self.semester.clear()
-        self.semester.addItem("Select a semester…", None)
-        for semester in semesters:
-            self.semester.addItem(_semester_label(semester), semester)
-        self.semester.setCurrentIndex(1 if semesters else 0)
+        if semesters:
+            self.semester.addItem("Select a semester…", None)
+            for semester in semesters:
+                self.semester.addItem(_semester_label(semester), semester)
+            self.semester.setCurrentIndex(1)
+        else:
+            self.semester.addItem("No semesters", None)
         self.semester.blockSignals(False)
         self._semester_changed()
 
     def _semester_changed(self, *_args):
-        course_name = self.course.currentData()
+        curriculum_code = str(self.curriculum.currentData() or "")
         semester = self.semester.currentData()
         subjects = [
             item
             for item in self.subject_catalog
-            if item.course == course_name and item.semester == semester
+            if item.curriculum == curriculum_code and item.semester == semester
         ]
         self.subject.blockSignals(True)
         self.subject.clear()
-        self.subject.addItem("Select a subject…", None)
-        for subject in subjects:
-            self.subject.addItem(
-                f"{subject.code} — {subject.name}",
-                subject.code,
-            )
+        if subjects:
+            self.subject.addItem("Select a subject…", None)
+            for subject in subjects:
+                self.subject.addItem(
+                    f"{subject.code} — {subject.name}",
+                    subject.code,
+                )
+        else:
+            self.subject.addItem("No subjects available", None)
         self.subject.setCurrentIndex(0)
         self.subject.blockSignals(False)
         self._subject_changed()
 
     def _subject_changed(self, *_args):
-        subject_code = self.subject.currentData()
-        self._added_topic_pairs.clear()
-        self.added_topics.setRowCount(0)
-        self.topics_empty.show()
-        self.added_topics.hide()
-        self.remove_topic_button.setEnabled(False)
-        self.topic_choice.clear()
-        self.language.setCurrentText("")
+        subject_code = str(self.subject.currentData() or "")
+        semester = self.semester.currentData()
+        self._selected_language = ""
+        self.exam.blockSignals(True)
+        self.exam.clear()
+        if subject_code:
+            subject = next(
+                (item for item in self.subject_catalog if item.code == subject_code),
+                None,
+            )
+            if subject and subject.programming_language:
+                self._selected_language = subject.programming_language
+            exams = exams_for_subject(subject_code, semester)
+            self.exam.addItems(list(exams))
+            self.exam.setCurrentIndex(0)
+        else:
+            self.exam.addItem("—")
+        self.exam.blockSignals(False)
+        self._refresh_selection_summary()
+
+    def _refresh_selection_summary(self, *_args):
+        curriculum_code = str(self.curriculum.currentData() or "")
+        subject_code = str(self.subject.currentData() or "")
+        exam_name = self.exam.currentText().strip()
+        lang_text = self._selected_language or "None"
+        self.language_badge.setText(f"LANGUAGE: {lang_text.upper()}")
+        self._selected_topic_ids = ()
+        self._selected_topic_titles = ()
+
         if not subject_code:
+            self.selected_meta.setText(
+                f"{curriculum_code or '—'}  ·  {self.semester.currentText()}  ·  Choose a subject to load exam syllabus."
+            )
+            self.selected_syllabus.setText("")
             return
-        subject = next(
-            item for item in self.subject_catalog if item.code == subject_code
-        )
-        if subject.programming_language:
-            self.language.setCurrentText(subject.programming_language)
-        self.topic_choice.addItem("Select a syllabus topic…", None)
-        for chapter in list_subject_chapters(subject_code):
-            self.topic_choice.addItem(
-                f"{chapter.number}. {chapter.title}",
-                (chapter.topic_ids, chapter.title, chapter.course_outcome),
+
+        chapters = list_subject_chapters(subject_code)
+        syllabus_rows = list_exam_syllabus(subject_code, exam_name)
+        if syllabus_rows:
+            entry = syllabus_rows[0]
+            chapter_set = {
+                token.strip()
+                for token in entry.chapter_numbers.split(",")
+                if token.strip()
+            }
+            matched = [
+                ch for ch in chapters if str(ch.number) in chapter_set
+            ] or list(chapters)
+            self._selected_topic_ids = tuple(
+                tid for ch in matched for tid in ch.topic_ids
+            )
+            self._selected_topic_titles = tuple(ch.title for ch in matched)
+            ch_label = f"Chapters {entry.chapter_numbers}" if entry.chapter_numbers else "All syllabus topics"
+            self.selected_syllabus.setText(
+                f"Syllabus ({entry.exam_name}): {entry.syllabus_scope}  ·  {ch_label}"
+                + (f"\nTopics: {entry.topics_summary}" if entry.topics_summary else "")
+            )
+        else:
+            self._selected_topic_ids = tuple(
+                tid for ch in chapters for tid in ch.topic_ids
+            )
+            self._selected_topic_titles = tuple(ch.title for ch in chapters)
+            self.selected_syllabus.setText(
+                "No unit-test syllabus range recorded for this exam — using all subject chapters."
             )
 
-    def add_selected_topic(self):
-        selected = self.topic_choice.currentData()
-        if not selected:
-            return
-        topic_ids, title, course_outcome = selected
-        self._append_topic(topic_ids, title, course_outcome)
-
-    def _append_topic(
-        self,
-        topic_ids: tuple[int, ...],
-        title: str,
-        course_outcome: str,
-    ) -> bool:
-        if any(
-            existing_title.casefold() == title.casefold()
-            for _, existing_title, _ in self._added_topic_pairs
-        ):
-            return False
-        self._added_topic_pairs.append((topic_ids, title, course_outcome))
-        row = self.added_topics.rowCount()
-        self.added_topics.insertRow(row)
-        topic_item = QTableWidgetItem(title)
-        topic_item.setData(Qt.UserRole, (topic_ids, title, course_outcome))
-        topic_item.setToolTip(title)
-        co_item = QTableWidgetItem(course_outcome)
-        co_item.setTextAlignment(Qt.AlignCenter)
-        self.added_topics.setItem(row, 0, topic_item)
-        self.added_topics.setItem(row, 1, co_item)
-        self.added_topics.resizeRowsToContents()
-        self.added_topics.setCurrentCell(row, 0)
-        self.topics_empty.hide()
-        self.added_topics.show()
-        self.remove_topic_button.setEnabled(True)
-        return True
-
-    def remove_selected_topic(self):
-        row = self.added_topics.currentRow()
-        if row < 0:
-            return
-        self.added_topics.removeRow(row)
-        del self._added_topic_pairs[row]
-        self.topics_empty.setVisible(not self._added_topic_pairs)
-        self.added_topics.setVisible(bool(self._added_topic_pairs))
-        self.remove_topic_button.setEnabled(bool(self._added_topic_pairs))
-
-    def choose_pdfs(self):
-        paths, _ = QFileDialog.getOpenFileNames(self, "Choose lesson PDFs", "", "PDF files (*.pdf)")
-        if paths:
-            self.pdf_paths = tuple(paths)
-            self.pdf_label.setText(f"{len(paths)} PDF file(s) selected")
+        prog_text = "With programming" if self.programming.isChecked() else "No programming"
+        self.selected_meta.setText(
+            f"{curriculum_code}  ·  {self.semester.currentText()}  ·  {self.subject.currentText()}  ·  {exam_name}  ·  {self.difficulty.currentText()}  ·  {prog_text}"
+        )
 
     def generate(self):
-        selected_pairs = tuple(self._added_topic_pairs)
+        subject_code = str(self.subject.currentData() or "")
+        if not subject_code:
+            QMessageBox.information(self, "Exam paper", "Select a subject first.")
+            return
+        exam_name = self.exam.currentText().strip()
         values = {
             "subject": self.subject.currentText(),
-            "subject_code": str(self.subject.currentData() or ""),
-            "course": f"{self.course.currentText()} — {self.semester.currentText()}",
-            "duration": self.duration.text(),
+            "subject_code": subject_code,
+            "course": f"DCME ({self.curriculum.currentData()}) — {self.semester.currentText()} — {exam_name}",
+            "duration": self.FIXED_DURATION,
             "difficulty": self.difficulty.currentText(),
-            "programming_language": self.language.currentText(),
+            "programming_language": self._selected_language,
         }
-        raw_topics = "\n".join(title for _, title, _ in selected_pairs)
-        selected_topic_ids = tuple(
-            topic_id
-            for topic_ids, _, _ in selected_pairs
-            for topic_id in topic_ids
-        )
-        selected_topic_titles = tuple(title for _, title, _ in selected_pairs)
+        raw_topics = "\n".join(self._selected_topic_titles)
+        selected_topic_ids = self._selected_topic_ids
+        selected_topic_titles = self._selected_topic_titles
         include_programming = self.programming.isChecked()
         self.generate_btn.setEnabled(False)
         self.generate_btn.setText("Generating…")
@@ -1414,7 +1375,7 @@ class QuestionPaperPage(QWidget):
             lambda: produce_paper(
                 values,
                 raw_topics,
-                self.pdf_paths,
+                (),
                 include_programming,
                 (),
                 selected_topic_titles,
