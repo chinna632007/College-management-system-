@@ -184,7 +184,7 @@ class TestCMSWindow(unittest.TestCase):
         page._generated(sample_paper)
         self.assertEqual(page._paper_text, sample_paper)
         self.assertIn("SECTION A (16 MARKS)", page.preview.toPlainText())
-        self.assertIn("#2563eb", page.preview.toHtml())
+        self.assertIn("#28745e", page.preview.toHtml())
         with tempfile.TemporaryDirectory() as directory:
             export_path = os.path.join(directory, "paper.txt")
             with (
