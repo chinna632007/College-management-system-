@@ -102,7 +102,7 @@ from question_paper import (
 
 log = logging.getLogger(__name__)
 
-BG = "#F7F8F4"
+BG = "#F4F6F9"
 SURFACE = "#FFFFFF"
 INK = "#263445"
 MUTED = "#64748B"
@@ -4408,7 +4408,7 @@ def apply_theme(app: QApplication):
             background: #f3f4f5;
         }
         QScrollArea > QWidget > QWidget, #PageSurface {
-            background: #F7F8F4;
+            background: #F4F6F9;
         }
         QScrollArea { border: 0; background: #f3f4f5; }
         QScrollArea::viewport { background: #f3f4f5; border: 0; }
@@ -4457,7 +4457,7 @@ def apply_theme(app: QApplication):
         }
 
         #PageTitle { color: #292e36; font-size: 21pt; font-weight: 850; }
-        #PageSubtitle, #Muted { color: #6C7B70; font-size: 9pt; }
+        #PageSubtitle, #Muted { color: #6f7378; font-size: 9pt; }
         #SectionTitle { color: #2e343d; font-size: 12pt; font-weight: 850; }
         QFrame#DashboardHero {
             background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
@@ -4471,7 +4471,7 @@ def apply_theme(app: QApplication):
             background: #FFFFFF; border: 1px solid #dde0e4; border-radius: 15px;
         }
         QFrame#Card:hover, QFrame#ModuleCard:hover { border-color: #b3bac5; }
-         { color: #2e343d; font-size: 11.5pt; font-weight: 850; }
+        #CardTitle, #ModuleTitle { color: #2e343d; font-size: 11.5pt; font-weight: 850; }
         #IconBadge {
             background: #eef0f3; border: 1px solid #dadfe7; border-radius: 12px;
             min-width: 40px; max-width: 40px; min-height: 40px; max-height: 40px;
@@ -4531,7 +4531,7 @@ def apply_theme(app: QApplication):
         QTabWidget::pane { background: transparent; border: 0; margin-top: 10px; }
         QTabBar { background: #e8eaed; border: 1px solid #d6d9de; border-radius: 12px; padding: 5px; }
         QTabBar::tab {
-            color: #475569; background: #F7F8F4; padding: 12px 18px;
+            color: #475569; background: #f5f6f7; padding: 12px 18px;
             margin: 0 4px; border: 1px solid #d5d8dd; border-radius: 9px;
             font-size: 9.5pt; font-weight: 800; min-width: 125px;
         }
@@ -4540,7 +4540,7 @@ def apply_theme(app: QApplication):
             color: #FFFFFF; background: #334969; border: 1px solid #273953;
         }
         QTableWidget, QTableWidget#AddedTopics, QTableWidget#MarksTable {
-            color: #18263D; background: #FFFFFF; alternate-background-color: #F7F8F4;
+            color: #18263D; background: #FFFFFF; alternate-background-color: #f5f6f7;
             border: 1px solid #dde0e4; border-radius: 9px; gridline-color: #e2e4e8;
             selection-background-color: #dfe3ea; selection-color: #292e36; outline: 0;
         }
