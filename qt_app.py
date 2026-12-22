@@ -481,7 +481,7 @@ def _question_paper_html(paper: str, print_layout: bool = False) -> str:
         .meta-key { width:130px; color:#5B6B82; font-size:11px; font-weight:bold;
             text-transform:uppercase; }
         .meta-val { color:#182436; font-weight:600; }
-        .topics { background:#EFF6FF; border:1px solid #BFDBFE; padding:8px 11px;
+        .topics { background:#EDF4EE; border:1px solid #CBE5D1; padding:8px 11px;
             margin:8px 0 12px; line-height:1.5; color:#0F172A; }
         .topics-label { color:#28745E; font-size:11px; font-weight:bold; }
         .student-fields { background:#FAFBFD; border:1px dashed #C9D5E2;
@@ -1383,7 +1383,7 @@ class TimetablePage(QWidget):
                         cell.setBackground(QColor("#FFFBEB"))
                         cell.setForeground(QColor("#B45309"))
                     else:
-                        cell.setBackground(QColor("#EFF6FF"))
+                        cell.setBackground(QColor("#EDF4EE"))
                         cell.setForeground(QColor("#1E5C4B"))
                     cf = cell.font()
                     cf.setBold(True)
@@ -1619,7 +1619,7 @@ class TimetablePage(QWidget):
                 type_item = QTableWidgetItem(f"Lab · {wp}p/wk" if is_lab else f"Theory · {wp}p/wk")
                 type_item.setTextAlignment(Qt.AlignCenter)
                 if is_lab:
-                    type_item.setBackground(QColor("#EEF2FF"))
+                    type_item.setBackground(QColor("#E8EEE7"))
                     type_item.setForeground(QColor("#B45309"))
                 else:
                     type_item.setBackground(QColor("#F8FAFC"))
@@ -2578,7 +2578,7 @@ class COMarksEntryPage(QWidget):
         self.exam_status = QLabel("Ready")
         self.exam_status.setObjectName("TopbarHint")
         legend_total = QLabel("Total / 40")
-        legend_total.setStyleSheet("color:#1E3A8A;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:5px;padding:2px 7px;font-size:7.5pt;font-weight:700;")
+        legend_total.setStyleSheet("color:#245540;background:#EDF4EE;border:1px solid #CBE5D1;border-radius:5px;padding:2px 7px;font-size:7.5pt;font-weight:700;")
         legend_assign = QLabel("Assignments / 5")
         legend_assign.setStyleSheet("color:#166534;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:5px;padding:2px 7px;font-size:7.5pt;font-weight:700;")
         legend_ec = QLabel("EC1–EC2 (common)")
@@ -2985,8 +2985,8 @@ class COMarksEntryPage(QWidget):
         total_item = QTableWidgetItem(format_mark(total))
         total_item.setTextAlignment(Qt.AlignCenter)
         total_item.setFlags(total_item.flags() & ~Qt.ItemIsEditable)
-        total_item.setBackground(QColor("#EFF6FF"))
-        total_item.setForeground(QColor("#1E3A8A"))
+        total_item.setBackground(QColor("#EDF4EE"))
+        total_item.setForeground(QColor("#245540"))
         font = total_item.font()
         font.setBold(True)
         total_item.setFont(font)
@@ -3337,7 +3337,7 @@ class _SemesterResultDialog(QDialog):
                         item.setBackground(QColor("#F0FDF4"))
                         item.setForeground(QColor("#166534"))
                     elif text == "N":
-                        item.setBackground(QColor("#EEF2FF"))
+                        item.setBackground(QColor("#E8EEE7"))
                         item.setForeground(QColor("#28745E"))
                         item.setToolTip("Previously passed in an earlier exam")
                     elif text in {"F", "AB", "A"}:
@@ -3973,8 +3973,8 @@ class AttendancePage(QWidget):
         att_item = QTableWidgetItem(attended_txt)
         att_item.setFlags(att_item.flags() & ~Qt.ItemIsEditable)
         att_item.setTextAlignment(Qt.AlignCenter)
-        att_item.setBackground(QColor("#EFF6FF"))
-        att_item.setForeground(QColor("#1E3A8A"))
+        att_item.setBackground(QColor("#EDF4EE"))
+        att_item.setForeground(QColor("#245540"))
         af = att_item.font()
         af.setBold(True)
         att_item.setFont(af)
@@ -4636,7 +4636,7 @@ def apply_theme(app: QApplication):
         #DialogSection { color: #263B59; background: #EDF2F8; border: 1px solid #DDE5DC; border-radius: 7px; padding: 6px 10px; font-weight: 750; }
         #CoPillWarn { color: #925B12; background: #FFF4D9; border: 1px solid #F1D18D; border-radius: 6px; padding: 3px 8px; font-size: 7.5pt; font-weight: 800; }
         #WarnBanner { color: #8C5410; background: #FFF7E8; border: 1px solid #F2D39B; border-radius: 9px; padding: 10px 13px; font-size: 9pt; font-weight: 650; }
-        #InfoBanner { color: #2457A6; background: #EEF5FF; border: 1px solid #D5E9DA; border-radius: 9px; padding: 10px 13px; font-size: 9pt; font-weight: 650; }
+        #InfoBanner { color: #245540; background: #EAF3EC; border: 1px solid #D5E9DA; border-radius: 9px; padding: 10px 13px; font-size: 9pt; font-weight: 650; }
         #EmptyHint { color: #687991; background: #F8FAFD; border: 1px dashed #C7D3E2; border-radius: 9px; padding: 11px 13px; font-size: 9pt; }
         #FieldLabel { color: #405447; font-size: 8.5pt; font-weight: 750; }
 
@@ -4688,7 +4688,7 @@ def apply_theme(app: QApplication):
             selection-background-color: #DDECE0; selection-color: #26392F; outline: 0;
         }
         QTableWidget::item { min-height: 34px; padding: 7px 10px; border-bottom: 1px solid #EEF2EB; }
-        QTableWidget::item:hover { background: #EEF5FF; }
+        QTableWidget::item:hover { background: #EAF3EC; }
         QHeaderView { background: #EFF3EC; border: 0; }
         QHeaderView::section { color: #405447; background: #EFF3EC; border: 0; border-right: 1px solid #DDE5DC; border-bottom: 1px solid #D7E1D5; padding: 10px 7px; font-size: 9pt; font-weight: 750; }
         QTableCornerButton::section { background: #EFF3EC; border: 0; border-right: 1px solid #DDE5DC; border-bottom: 1px solid #D7E1D5; }
