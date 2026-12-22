@@ -59,6 +59,13 @@ class TestCMSWindow(unittest.TestCase):
     def test_all_modules_have_pages(self):
         self.assertEqual(len(self.window.pages), 7)
 
+    def test_every_navigation_route_matches_its_stack_page(self):
+        for expected_index, (key, _label, _icon_name) in enumerate(MODULES):
+            with self.subTest(route=key):
+                self.window.navigate(key)
+                self.assertEqual(self.window.stack.currentIndex(), expected_index)
+                self.assertTrue(self.window.nav_buttons[key].isChecked())
+
     def test_navigation_is_repositioned_above_the_workspace(self):
         layout = self.window.centralWidget().layout()
         self.assertEqual(layout.itemAt(0).widget().objectName(), "Sidebar")
