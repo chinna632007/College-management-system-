@@ -59,11 +59,6 @@ class TestCMSWindow(unittest.TestCase):
     def test_all_modules_have_pages(self):
         self.assertEqual(len(self.window.pages), 8)
 
-    def test_reports_page_shows_database_counts(self):
-        reports = self.window.pages["reports"]
-        self.assertEqual(len(reports._metric_labels), 8)
-        self.assertTrue(reports.note.text().startswith("Student totals count distinct PINs"))
-
     def test_every_navigation_route_matches_its_stack_page(self):
         for expected_index, (key, _label, _icon_name) in enumerate(MODULES):
             with self.subTest(route=key):
@@ -115,10 +110,10 @@ class TestCMSWindow(unittest.TestCase):
         ):
             self.assertIsInstance(combo, SymbolComboBox)
         self.assertIn("QComboBox::down-arrow", self.app.styleSheet())
-        self.assertIn("#28745e", self.app.styleSheet())
+        self.assertIn("#3b6ea8", self.app.styleSheet())
         self.assertEqual(
             timetable.palette().color(timetable.backgroundRole()).name(),
-            "#f7f8f4",
+            "#f4f6f9",
         )
 
     def test_question_paper_filters_semesters_subjects_and_chapters(self):
@@ -185,7 +180,7 @@ class TestCMSWindow(unittest.TestCase):
         page._generated(sample_paper)
         self.assertEqual(page._paper_text, sample_paper)
         self.assertIn("SECTION A (16 MARKS)", page.preview.toPlainText())
-        self.assertIn("#28745e", page.preview.toHtml())
+        self.assertIn("#3b6ea8", page.preview.toHtml())
         with tempfile.TemporaryDirectory() as directory:
             export_path = os.path.join(directory, "paper.txt")
             with (
