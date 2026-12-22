@@ -110,7 +110,7 @@ class TestCMSWindow(unittest.TestCase):
         ):
             self.assertIsInstance(combo, SymbolComboBox)
         self.assertIn("QComboBox::down-arrow", self.app.styleSheet())
-        self.assertIn("#3b6ea8", self.app.styleSheet())
+        self.assertIn("#334969", self.app.styleSheet())
         self.assertEqual(
             timetable.palette().color(timetable.backgroundRole()).name(),
             "#f4f6f9",
@@ -180,7 +180,7 @@ class TestCMSWindow(unittest.TestCase):
         page._generated(sample_paper)
         self.assertEqual(page._paper_text, sample_paper)
         self.assertIn("SECTION A (16 MARKS)", page.preview.toPlainText())
-        self.assertIn("#3b6ea8", page.preview.toHtml())
+        self.assertIn("#334969", page.preview.toHtml())
         with tempfile.TemporaryDirectory() as directory:
             export_path = os.path.join(directory, "paper.txt")
             with (
