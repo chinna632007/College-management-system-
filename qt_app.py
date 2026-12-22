@@ -4399,11 +4399,12 @@ def apply_theme(app: QApplication):
     app.setStyleSheet("""
         * { font-family: "Segoe UI"; }
         QWidget { color: #18263D; font-size: 10pt; }
-        QMainWindow, #AppShell, #MainArea,
-        #PageScrollArea, QScrollArea > QWidget > QWidget {
+        QMainWindow, #AppShell, #MainArea, #PageScrollArea {
             background: #F4F6FA;
         }
-        #PageSurface { background: #F6F8FC; }
+        QScrollArea > QWidget > QWidget, #PageSurface {
+            background: #F6F8FC;
+        }
         QScrollArea { border: 0; background: #F4F6FA; }
         QScrollArea::viewport { background: #F4F6FA; border: 0; }
 
