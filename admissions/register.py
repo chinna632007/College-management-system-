@@ -51,8 +51,16 @@ def database():
 
 
 def records(db):
-    return [{k: v if v is not None else "" for k, v in dict(row).items()}
-            for row in db.execute(QUERY)]
+    rows = []
+    origins = {}
+    for record in db.execute(QUERY):
+        row = {k: v if v is not None else "" for k, v in dict(record).items()}
+        # An allotment alone does not establish how a student joined.
+        if row["outcome"] in OCCUPIED and row["stage"] != DETAINED:
+            origins.setdefault(row["student"], row["stage"])
+        row["origin"] = origins.get(row["student"], "")
+        rows.append(row)
+    return rows
 
 
 def active_rows(rows):
@@ -69,7 +77,7 @@ def active_rows(rows):
 def validate_history(rows):
     seat = None
     rounds = set()
-    for row in rows:
+    for index, row in enumerate(rows):
         stage, status = row["stage"], row["outcome"]
         if stage in (FIRST, SECOND, SPOT):
             if stage in rounds or (stage == FIRST and SECOND in rounds):
@@ -77,7 +85,8 @@ def validate_history(rows):
             rounds.add(stage)
         if status == "Retained seat" and (not seat or row["branch"] != seat["branch"]):
             raise ValueError("Retaining a seat requires a reported seat in the same branch.")
-        if stage == SLIDE:
+        # A college may start its register with an already completed slide.
+        if stage == SLIDE and index > 0:
             if not seat or row["branch"] == seat["branch"]:
                 raise ValueError("Select an enrolled student and enter a different destination branch.")
         if status in ("Transferred out", "Detained") and seat and seat["branch"] != row["branch"]:

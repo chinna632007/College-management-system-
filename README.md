@@ -25,7 +25,7 @@ No database server is needed. The app creates `cms.db` next to the application (
 
 ## Admissions
 
-Open Admissions and select 1st counselling. Enter a new student or download the Excel template. Select a row and click **Edit entry** to record reporting, an admission date or a PIN. A PIN may be issued later. Editing identity details updates the student across all lists.
+Open Admissions and select 1st counselling. Choose **Manual entry** and select **Admission type**, or download the Excel template. **Joined via** shows the earliest confirmed route recorded up to that row. **Step** identifies the individual event. A first-round no-show followed by second-round reporting counts as joining through the second round. For a slide without earlier records, enter Sliding as the first known route. Select a row and click **Edit entry** to record reporting, an admission date or a PIN. A PIN may be issued later. Editing identity details updates the student across all lists.
 
 For an existing applicant, select **Add 2nd counselling** whether or not they reported in round one. Use **Participating** while awaiting an outcome. Pending participation keeps an existing seat. Record **Retained seat** for the same branch, **Reported** for a confirmed new seat, or **Moved out** for a student leaving the college. A final **Not reported** or **Cancelled** outcome releases the seat in this register. These are operator decisions, not automatic POLYCET allotments.
 

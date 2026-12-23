@@ -15,7 +15,7 @@ from .register import (FIRST, SECOND, SLIDE, TRANSFER, DETAINED, OUTCOMES, OCCUP
 
 ALL = "All entries"
 ACTIVE = "Enrolled"
-COLUMNS = ("name", "outcome", "branch", "pin", "admitted", "ticket", "stage", "year",
+COLUMNS = ("name", "origin", "stage", "outcome", "branch", "pin", "admitted", "ticket", "year",
            "semester", "rank", "category", "college", "notes")
 
 
@@ -42,7 +42,7 @@ def action(layout, title, callback, primary=False):
 class EntryDialog(QDialog):
     def __init__(self, parent, stage, year, source=None, editing=False):
         super().__init__(parent)
-        self.setWindowTitle("Edit admission" if editing else "Record admission step")
+        self.setWindowTitle("Edit admission" if editing else "Add step" if source else "Manual entry")
         self.resize(640, 510)
         self.entry = source["id"] if editing else None
         self.student = source["student"] if source else None
@@ -53,14 +53,15 @@ class EntryDialog(QDialog):
         grid = QGridLayout()
         root.addLayout(grid)
         self.fields = {}
-        self.stage = combo(OUTCOMES, "List")
+        stage_label = "Admission type" if not source else "Admission step"
+        self.stage = combo(OUTCOMES, stage_label)
         self.stage.setCurrentText(stage)
         self.stage.setEnabled(not editing)
         self.outcome = combo([], "Status")
         self.fields.update(stage=self.stage, outcome=self.outcome)
         for i, key in enumerate(("stage", "outcome", "name", "ticket", "pin", "rank", "category",
                                  "year", "branch", "semester", "admitted", "college", "notes")):
-            label = QLabel(excel.FIELDS[key] + (" *" if key in ("name", "branch", "year") else ""))
+            label = QLabel((stage_label if key == "stage" else excel.FIELDS[key]) + (" *" if key in ("name", "branch", "year") else ""))
             label.setObjectName("FieldLabel")
             if key not in self.fields:
                 field = QLineEdit()
@@ -118,8 +119,15 @@ class AdmissionsPage(QWidget):
         root.setSpacing(14)
         top = QHBoxLayout()
         top.addWidget(heading("Admissions", "Track reporting, branch changes and enrollment by academic year."), 1)
-        action(top, "New student", self.new_student, True)
         root.addLayout(top)
+        actions = QHBoxLayout()
+        self.manual = action(actions, "Manual entry", self.new_student, True)
+        self.manual.setToolTip("Add a student and choose their admission type")
+        self.importer = action(actions, "Import Excel", self.import_excel)
+        self.template = action(actions, "Template", lambda: self.export(True))
+        action(actions, "Export Excel", self.export)
+        actions.addStretch()
+        root.addLayout(actions)
         metrics = QHBoxLayout()
         self.metrics = []
         for _ in range(4):
@@ -138,7 +146,7 @@ class AdmissionsPage(QWidget):
         box.addWidget(self.tabs)
         filters = QHBoxLayout()
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Find name, PIN or hall ticket")
+        self.search.setPlaceholderText("Name, PIN, ticket or route")
         filters.addWidget(self.search, 1)
         self.year = combo(["All years"], "Academic year")
         self.branch = combo(["All branches"], "Branch")
@@ -152,16 +160,13 @@ class AdmissionsPage(QWidget):
         self.next = action(tools, "Add step", self.add_step)
         self.history = action(tools, "History", self.show_history)
         tools.addStretch()
-        self.template = action(tools, "Template", lambda: self.export(True))
-        self.importer = action(tools, "Import Excel", self.import_excel)
-        action(tools, "Export Excel", self.export)
         box.addLayout(tools)
         self.help = QLabel()
         self.help.setObjectName("Muted")
         self.help.setWordWrap(True)
         box.addWidget(self.help)
         self.table = QTableWidget(0, len(COLUMNS))
-        self.table.setHorizontalHeaderLabels([excel.FIELDS[k] for k in COLUMNS])
+        self.table.setHorizontalHeaderLabels(["Step" if k == "stage" else excel.EXPORT_FIELDS[k] for k in COLUMNS])
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.setAlternatingRowColors(True)
@@ -170,7 +175,7 @@ class AdmissionsPage(QWidget):
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setMinimumHeight(230)
-        for i, width in enumerate((190, 155, 85, 145, 145, 130, 155, 135, 96, 85, 110, 155, 230)):
+        for i, width in enumerate((175, 158, 158, 148, 85, 145, 145, 130, 135, 96, 85, 110, 155, 230)):
             self.table.setColumnWidth(i, width)
         box.addWidget(self.table, 1)
         self.footer = QLabel()
@@ -194,11 +199,11 @@ class AdmissionsPage(QWidget):
         for button in (self.template, self.importer):
             button.setEnabled(self.stage in OUTCOMES)
         self.help.setText({
-            ALL: "Choose a list to import Excel. Select a student and use Add step to keep earlier records.",
+            ALL: "Use Manual entry for a new student. For a returning student, select their row and add a step.",
             ACTIVE: "One current seat per student. Joining second counselling alone does not release a seat.",
             FIRST: "Mark Reported or Not reported. Either student can continue to second counselling.",
             SECOND: "Use Add step from the first list for returning candidates. Participating keeps the earlier seat pending a decision.",
-            SLIDE: "Select an enrolled student and use Add step to record the new branch.",
+            SLIDE: "For a registered student, use Add step from Enrolled. Use Manual entry for a slide with no earlier record.",
             TRANSFER: "Record the direction and the other college. Outgoing students leave the enrolled list.",
             DETAINED: "Record detention and readmission separately to retain the original batch.",
         }.get(self.stage, "Enter a spot admission or import the list from Excel."))
@@ -246,7 +251,7 @@ class AdmissionsPage(QWidget):
         self.visible = [r for r in reversed(seats if self.stage == ACTIVE else entries)
                         if self.stage in (ALL, ACTIVE, r["stage"])
                         and (not self.status.currentIndex() or self.status.currentText() == r["outcome"])
-                        and any(term in r[key].casefold() for key in ("name", "ticket", "pin"))]
+                        and any(term in r[key].casefold() for key in ("name", "ticket", "pin", "origin", "stage"))]
         self.table.clearSelection()
         self.table.setRowCount(len(self.visible))
         for i, row in enumerate(self.visible):
@@ -298,7 +303,9 @@ class AdmissionsPage(QWidget):
         lines = ["   ·   ".join(filter(None, (r["year"], r["stage"], r["branch"], r["outcome"],
                                                r["admitted"], r["college"], r["notes"])))
                  for r in self.rows if r["student"] == row["student"]]
-        QMessageBox.information(self, row["name"], "\n\n".join(lines))
+        latest = next(r for r in reversed(self.rows) if r["student"] == row["student"])
+        origin = latest["origin"] or "No confirmed admission recorded"
+        QMessageBox.information(self, row["name"], "\n\n".join([f"Joined via · {origin}", *lines]))
 
     def export(self, template=False):
         title = self.stage + (" template" if template else "")

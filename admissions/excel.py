@@ -9,6 +9,7 @@ from .register import FIRST, SECOND, OUTCOMES, PERSON, save, parse_date
 FIELDS = dict(name="Student name", ticket="Hall ticket", pin="PIN", branch="Branch",
               outcome="Status", admitted="Admission date", stage="List", year="Academic year",
               semester="Semester", rank="Rank", category="Category", college="Other college", notes="Notes")
+EXPORT_FIELDS = {**FIELDS, "origin": "Joined via"}
 ALIASES = {"name": "name", "candidatename": "name", "nameofthecandidate": "name",
            "hallticketno": "ticket", "htno": "ticket", "hallticketnumber": "ticket",
            "polycethallticket": "ticket", "pinno": "pin", "pinnumber": "pin",
@@ -24,7 +25,8 @@ def write(path, rows, stage=None):
     book = Workbook()
     sheet = book.active
     sheet.title = "Admissions"
-    sheet.append(list(FIELDS.values()))
+    columns = FIELDS if stage else EXPORT_FIELDS
+    sheet.append(list(columns.values()))
     for cell in sheet[1]:
         cell.font = Font(color="FFFFFF", bold=True)
         cell.fill = PatternFill("solid", fgColor="3152D8")
@@ -32,7 +34,7 @@ def write(path, rows, stage=None):
     for col in "BC":
         sheet.column_dimensions[col].number_format = "@"
     for number, row in enumerate(rows, 2):
-        for col, key in enumerate(FIELDS, 1):
+        for col, key in enumerate(columns, 1):
             cell = sheet.cell(number, col, row.get(key, ""))
             cell.data_type = "s"
     if stage:
