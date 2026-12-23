@@ -509,7 +509,7 @@ class DashboardPage(QWidget):
         root.addWidget(
             heading(
                 "Academic workspace",
-                "Manage class schedules and generate C-23 mid-term question papers from one desktop workspace.",
+                "Manage admissions, plan class schedules and generate C-23 mid-term papers.",
             )
         )
 
@@ -576,13 +576,21 @@ class DashboardPage(QWidget):
 
         root.addLayout(primary_row)
 
+        admissions, admission_box = card(self)
+        admission_row = QHBoxLayout()
+        admission_row.addWidget(heading("Admissions", "Counselling lists, spot admissions, sliding, transfers and detention"), 1)
+        open_admissions = make_button("Open Admissions", True, "arrow-right")
+        open_admissions.clicked.connect(lambda: self.navigate.emit("admission"))
+        admission_row.addWidget(open_admissions)
+        admission_box.addLayout(admission_row)
+        root.addWidget(admissions)
+
         planned_card, planned_box = card(self, "Planned modules")
         planned_grid = QGridLayout()
         planned_grid.setHorizontalSpacing(16)
         planned_grid.setVerticalSpacing(12)
         planned_modules = [
             ("CO Marks Entry", "Record student scores against syllabus course outcomes.", "co_entry"),
-            ("Admissions", "Track student intake, cohorts, and enrollment records.", "admission"),
             ("Semester marks", "Enter and verify end-semester assessment grades.", "semester_marks"),
             ("Attendance", "Log daily period attendance and review student totals.", "attendance"),
         ]
@@ -1431,11 +1439,6 @@ class PlaceholderPage(QWidget):
             "Course outcome mapping and internal assessment mark entry.",
             "This module will connect directly to the indexed C-23 syllabus topics and CO labels stored in cms.db.",
         ),
-        "admission": (
-            "Admissions",
-            "Student intake, cohort assignment, and admission records.",
-            "This module will manage student enrollment rosters linked to timetable cohorts.",
-        ),
         "semester_marks": (
             "Semester marks",
             "End-semester theory and lab assessment marks.",
@@ -1576,8 +1579,9 @@ class CMSWindow(QMainWindow):
         self.pages["dashboard"] = self.dashboard
         self.pages["timetable"] = TimetablePage(self.service)
         self.pages["question_paper"] = QuestionPaperPage()
+        from admissions.page import AdmissionsPage
         for key, _, _ in MODULES[3:]:
-            self.pages[key] = PlaceholderPage(key)
+            self.pages[key] = AdmissionsPage() if key == "admission" else PlaceholderPage(key)
         for page in self.pages.values():
             page.setObjectName("PageSurface")
             page.setAutoFillBackground(True)
@@ -1599,6 +1603,8 @@ class CMSWindow(QMainWindow):
         self.stack.setCurrentIndex(index)
         if key == "dashboard":
             self.dashboard.refresh_summary()
+        elif key == "admission":
+            self.pages[key].refresh()
         for item, btn in self.nav_buttons.items():
             selected = item == key
             btn.setChecked(selected)

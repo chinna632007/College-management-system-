@@ -6,7 +6,8 @@ Desktop college-management workspace built with **Python, PySide6 and SQLite**.
 
 - **Timetable Studio:** manage subjects and faculty, configure class days and periods, generate a conflict-aware timetable, persist it in SQLite, and export HTML.
 - **Exam Paper Generator:** create 40-mark mid-term papers from the bundled question bank or lesson PDFs.
-- **Planned modules:** CO marks entry, admissions, semester marks and attendance are visible in navigation but are not implemented yet.
+- **Admissions:** editable counselling and movement lists with Excel import and export.
+- **Planned modules:** CO marks entry, semester marks and attendance are visible in navigation but are not implemented yet.
 
 The interface is built with PySide6. Timetable scheduling, validation, storage and question-paper generation logic remain in their existing Python modules; the desktop presentation layer has been replaced.
 
@@ -21,6 +22,16 @@ python -m venv .venv
 ```
 
 No database server is needed. The app creates `cms.db` next to the application (or next to `CMS.exe`) on first start. The question bank and syllabus catalog are imported into that same database when the paper generator first loads, so the app does not need a separate question-bank database. To move the CMS database, copy `.env.example` to `.env` and set `DB_PATH`.
+
+## Admissions
+
+Open Admissions and select 1st counselling. Enter a new student or download the Excel template. Select a row and click **Edit entry** to record reporting, an admission date or a PIN. A PIN may be issued later. Editing identity details updates the student across all lists.
+
+For an existing applicant, select **Add 2nd counselling** whether or not they reported in round one. Use **Participating** while awaiting an outcome. Pending participation keeps an existing seat. Record **Retained seat** for the same branch, **Reported** for a confirmed new seat, or **Moved out** for a student leaving the college. A final **Not reported** or **Cancelled** outcome releases the seat in this register. These are operator decisions, not automatic POLYCET allotments.
+
+Use **Add step** on the latest entry for sliding, transfer, detention or readmission. Enter steps in chronological order. Sliding takes the destination branch. Transfer requires the other college. **History** shows each step. **Enrolled** counts one active seat per student. Reporting totals count records across rounds for the selected year and branch.
+
+Use one list per Excel import and the active worksheet of an .xlsx file. Keep hall tickets and PINs as text. Supply at least one identifier. A missing counselling status defaults to Pending. Matching uses a PIN or the hall ticket and original intake year. Use the PIN for later batches. Check the preview before saving. To correct an existing entry, edit it in the app. Export saves the filtered view.
 
 ## Timetable Studio
 
