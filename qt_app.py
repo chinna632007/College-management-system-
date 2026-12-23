@@ -639,8 +639,8 @@ class DashboardPage(QWidget):
              "Review monthly attendance records, working days and student percentages.",
              "Loading attendance summary…", "Manage attendance", True),
             ("admission", "user-plus", "Admissions",
-             "A dedicated admissions workspace is planned for a future release.",
-             "Not available in this build", "Coming soon", False),
+             "Counselling lists, spot admissions, sliding, transfers and detention.",
+             "Excel import/export · student history", "Open admissions", True),
         ]
 
         for index, (route, icon_name, name, description, metric, action, ready) in enumerate(modules):
@@ -4156,11 +4156,6 @@ class AttendancePage(QWidget):
 
 class PlaceholderPage(QWidget):
     _DESCRIPTIONS = {
-        "admission": (
-            "Admissions",
-            "Student intake, cohort assignment, and admission records.",
-            "This module will manage student enrollment rosters linked to timetable cohorts.",
-        ),
         "semester_marks": (
             "Semester marks",
             "End-semester theory and lab assessment marks.",
@@ -4319,12 +4314,14 @@ class CMSWindow(QMainWindow):
         shell.addWidget(right, 1)
 
     def _build_pages(self):
+        from admissions.page import AdmissionsPage
+
         page_map = {
             "dashboard": self.dashboard if hasattr(self, "dashboard") else DashboardPage(self.service),
             "timetable": TimetablePage(self.service),
             "question_paper": QuestionPaperPage(),
             "co_entry": COMarksEntryPage(),
-            "admission": PlaceholderPage("admission"),
+            "admission": AdmissionsPage(),
             "semester_marks": SemesterMarksPage(),
             "attendance": AttendancePage(),
         }
@@ -4354,6 +4351,8 @@ class CMSWindow(QMainWindow):
             self.dashboard.refresh_summary()
         elif key == "co_entry":
             self.pages["co_entry"].refresh_recorded_list()
+        elif key == "admission":
+            self.pages[key].refresh()
         for item, btn in self.nav_buttons.items():
             selected = item == key
             btn.setChecked(selected)
