@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QLabel,
     QLineEdit, QMessageBox, QTabBar, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
-from qt_app import card, heading, make_button, SymbolComboBox
+from qt_app import _icon_badge, card, heading, make_button, SymbolComboBox
 from . import excel
 from .register import (FIRST, SECOND, SLIDE, TRANSFER, DETAINED, OUTCOMES, OCCUPIED,
                        PERSON, active_rows, database, records, save)
@@ -32,8 +32,8 @@ def combo(items, title):
     return box
 
 
-def action(layout, title, callback, primary=False):
-    button = make_button(title, primary)
+def action(layout, title, callback, primary=False, icon_name=None):
+    button = make_button(title, primary, icon_name=icon_name)
     button.clicked.connect(lambda checked=False: callback())
     layout.addWidget(button)
     return button
@@ -115,62 +115,88 @@ class AdmissionsPage(QWidget):
         self.rows = []
         self.visible = []
         root = QVBoxLayout(self)
-        root.setContentsMargins(26, 22, 26, 24)
+        root.setContentsMargins(32, 24, 32, 24)
         root.setSpacing(14)
+
         top = QHBoxLayout()
         top.addWidget(heading("Admissions", "Track reporting, branch changes and enrollment by academic year."), 1)
-        root.addLayout(top)
-        actions = QHBoxLayout()
-        self.manual = action(actions, "Manual entry", self.new_student, True)
+        self.manual = action(top, "Manual entry", self.new_student, True, "plus")
         self.manual.setToolTip("Add a student and choose their admission type")
-        self.importer = action(actions, "Import Excel", self.import_excel)
-        self.template = action(actions, "Template", lambda: self.export(True))
-        action(actions, "Export Excel", self.export)
-        actions.addStretch()
-        root.addLayout(actions)
+        self.importer = action(top, "Import Excel", self.import_excel, False, "pdf")
+        top.setAlignment(self.manual, Qt.AlignTop)
+        top.setAlignment(self.importer, Qt.AlignTop)
+        root.addLayout(top)
+
         metrics = QHBoxLayout()
+        metrics.setSpacing(12)
         self.metrics = []
-        for _ in range(4):
-            label = QLabel()
-            label.setObjectName("MetricLine")
-            metrics.addWidget(label, 1)
-            self.metrics.append(label)
+        for title, icon_name in (
+            ("ENROLLED", "user-plus"),
+            ("REPORTED", "check"),
+            ("NOT REPORTED", "clock"),
+            ("PENDING", "refresh"),
+        ):
+            stat_card, stat_box = card(self)
+            stat_box.setContentsMargins(16, 12, 16, 12)
+            row = QHBoxLayout()
+            row.setSpacing(12)
+            row.addWidget(_icon_badge(icon_name))
+            text_col = QVBoxLayout()
+            text_col.setSpacing(2)
+            cap = QLabel(title)
+            cap.setObjectName("Breadcrumb")
+            val = QLabel("0")
+            val.setObjectName("ModuleTitle")
+            text_col.addWidget(cap)
+            text_col.addWidget(val)
+            row.addLayout(text_col, 1)
+            stat_box.addLayout(row)
+            metrics.addWidget(stat_card, 1)
+            self.metrics.append(val)
         root.addLayout(metrics)
+
         panel, box = card(self)
         root.addWidget(panel, 1)
         self.tabs = QTabBar()
+        self.tabs.setObjectName("AdmissionsTabs")
         self.tabs.setExpanding(False)
         self.tabs.setUsesScrollButtons(True)
         for title in (ALL, ACTIVE, *OUTCOMES):
             self.tabs.addTab(title)
         box.addWidget(self.tabs)
         filters = QHBoxLayout()
+        filters.setSpacing(10)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Name, PIN, ticket or route")
+        self.search.setPlaceholderText("Search name, PIN, ticket or route…")
         filters.addWidget(self.search, 1)
         self.year = combo(["All years"], "Academic year")
         self.branch = combo(["All branches"], "Branch")
         self.status = combo(["All statuses"], "Outcome")
         for widget in (self.year, self.branch, self.status):
+            widget.setMinimumWidth(130)
             filters.addWidget(widget)
             widget.currentTextChanged.connect(self.render)
         box.addLayout(filters)
         tools = QHBoxLayout()
-        self.edit = action(tools, "Edit entry", self.edit_entry)
-        self.next = action(tools, "Add step", self.add_step)
-        self.history = action(tools, "History", self.show_history)
+        tools.setSpacing(8)
+        self.edit = action(tools, "Edit entry", self.edit_entry, False, "document")
+        self.next = action(tools, "Add step", self.add_step, False, "plus")
+        self.history = action(tools, "History", self.show_history, False, "clock")
         tools.addStretch()
+        self.template = action(tools, "Template", lambda: self.export(True), False, "document")
+        action(tools, "Export Excel", self.export, False, "export")
         box.addLayout(tools)
         self.help = QLabel()
-        self.help.setObjectName("Muted")
+        self.help.setObjectName("EmptyHint")
         self.help.setWordWrap(True)
         box.addWidget(self.help)
         self.table = QTableWidget(0, len(COLUMNS))
         self.table.setHorizontalHeaderLabels(["Step" if k == "stage" else excel.EXPORT_FIELDS[k] for k in COLUMNS])
         self.table.verticalHeader().hide()
-        self.table.verticalHeader().setDefaultSectionSize(36)
+        self.table.verticalHeader().setDefaultSectionSize(40)
+        self.table.horizontalHeader().setMinimumHeight(38)
         self.table.setAlternatingRowColors(True)
-        self.table.setShowGrid(False)
+        self.table.setShowGrid(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -245,8 +271,8 @@ class AdmissionsPage(QWidget):
         counts = [("Enrolled", len(seats))] + [(s, sum(r["outcome"] == s for r in entries))
                                                for s in ("Reported", "Not reported", "Pending")]
         for widget, (title, count) in zip(self.metrics, counts):
-            widget.setText(f"{title}   {count}")
-            widget.setToolTip("Enrolled counts unique students. Reporting totals count entries across rounds for the selected year and branch.")
+            widget.setText(str(count))
+            widget.setToolTip(f"{title}: Enrolled counts unique students. Reporting totals count entries across rounds for the selected year and branch.")
         term = self.search.text().strip().casefold()
         self.visible = [r for r in reversed(seats if self.stage == ACTIVE else entries)
                         if self.stage in (ALL, ACTIVE, r["stage"])

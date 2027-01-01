@@ -284,6 +284,16 @@ def heading(title: str, subtitle: str) -> QWidget:
     return w
 
 
+def _pick_ui_font() -> str:
+    """Pick a clean sans-serif font available on the current OS."""
+    from PySide6.QtGui import QFontDatabase
+    available = set(QFontDatabase.families())
+    for candidate in ("Inter", "Segoe UI", "Noto Sans", "Cantarell", "Liberation Sans", "DejaVu Sans"):
+        if candidate in available:
+            return candidate
+    return "Sans Serif"
+
+
 def _icon_badge(icon_name: str, color: str = "#334969") -> QLabel:
     badge = QLabel()
     badge.setObjectName("IconBadge")
@@ -384,11 +394,20 @@ def _semester_label(semester: int) -> str:
 def _question_paper_html(paper: str, print_layout: bool = False) -> str:
     if not paper.strip():
         return """
-            <html><body class="empty-state">
-                <div class="empty">
-                    <div class="empty-title">No paper generated yet</div>
-                    <div class="empty-sub">Select curriculum, semester, subject and exam above, then click Generate question paper.</div>
-                </div>
+            <html><body style="background:#F8FAFC;color:#64748B;font-family:'Noto Sans','Segoe UI',Arial,sans-serif;margin:0;padding:0;">
+                <table width="100%" height="100%" cellspacing="0" cellpadding="0" style="border:0;">
+                    <tr><td align="center" valign="middle" style="padding:56px 32px;">
+                        <table cellspacing="0" cellpadding="0" style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;">
+                            <tr><td align="center" style="padding:28px 36px;">
+                                <div style="font-size:15px;font-weight:700;color:#1E293B;margin-bottom:8px;">No question paper generated yet</div>
+                                <div style="font-size:12px;color:#64748B;line-height:1.6;">
+                                    Choose curriculum, semester, subject, and exam above,<br>
+                                    then click <b>Generate question paper</b> to preview it here.
+                                </div>
+                            </td></tr>
+                        </table>
+                    </td></tr>
+                </table>
             </body></html>
         """
 
@@ -567,19 +586,19 @@ class DashboardPage(QWidget):
         self._stat_labels: dict[str, QLabel] = {}
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(34, 30, 34, 34)
-        root.setSpacing(22)
+        root.setContentsMargins(32, 24, 32, 28)
+        root.setSpacing(18)
 
         # Welcome panel and focused shortcuts.
         hero = QFrame()
         hero.setObjectName("DashboardHero")
         hero_layout = QHBoxLayout(hero)
-        hero_layout.setContentsMargins(28, 25, 28, 25)
+        hero_layout.setContentsMargins(28, 22, 28, 22)
         hero_layout.setSpacing(24)
 
         intro = QVBoxLayout()
-        intro.setSpacing(7)
-        eyebrow = QLabel("CAMPUS OPERATIONS  /  C-23")
+        intro.setSpacing(5)
+        eyebrow = QLabel("CAMPUS OPERATIONS  ·  C-23")
         eyebrow.setObjectName("DashboardEyebrow")
         title = QLabel("Your campus, in one place.")
         title.setObjectName("DashboardTitle")
@@ -595,10 +614,14 @@ class DashboardPage(QWidget):
         hero_layout.addLayout(intro, 1)
 
         shortcuts = QVBoxLayout()
-        shortcuts.setSpacing(9)
-        quick_tt = make_button("Manage timetable", True, "calendar")
+        shortcuts.setSpacing(8)
+        quick_tt = make_button("Manage timetable", False, "calendar")
+        quick_tt.setObjectName("HeroPrimaryButton")
+        quick_tt.setIcon(make_icon("calendar", "#1E293B"))
         quick_tt.clicked.connect(lambda: self.navigate.emit("timetable"))
         quick_qp = make_button("Create exam paper", False, "document")
+        quick_qp.setObjectName("HeroSecondaryButton")
+        quick_qp.setIcon(make_icon("document", "#E2E8F0"))
         quick_qp.clicked.connect(lambda: self.navigate.emit("question_paper"))
         shortcuts.addWidget(quick_tt)
         shortcuts.addWidget(quick_qp)
@@ -620,6 +643,7 @@ class DashboardPage(QWidget):
         modules_grid.setVerticalSpacing(16)
         modules_grid.setColumnStretch(0, 1)
         modules_grid.setColumnStretch(1, 1)
+        modules_grid.setColumnStretch(2, 1)
 
         modules = [
             ("timetable", "calendar", "Timetable",
@@ -646,13 +670,15 @@ class DashboardPage(QWidget):
         for index, (route, icon_name, name, description, metric, action, ready) in enumerate(modules):
             panel, box = card(self)
             panel.setObjectName("ModuleCard")
+            box.setContentsMargins(20, 18, 20, 18)
+            box.setSpacing(10)
             top = QHBoxLayout()
             top.setSpacing(12)
             top.addWidget(_icon_badge(icon_name))
             top.addStretch()
-            state = QLabel("AVAILABLE" if ready else "PLANNED")
+            state = QLabel("ACTIVE" if ready else "PLANNED")
             state.setObjectName("StatusPill" if ready else "PlannedPill")
-            top.addWidget(state)
+            top.addWidget(state, 0, Qt.AlignVCenter)
             box.addLayout(top)
 
             heading_label = QLabel(name)
@@ -662,7 +688,7 @@ class DashboardPage(QWidget):
             detail = QLabel(description)
             detail.setObjectName("Muted")
             detail.setWordWrap(True)
-            detail.setMinimumHeight(42)
+            detail.setMinimumHeight(40)
             box.addWidget(detail)
 
             metric_label = QLabel(metric)
@@ -672,13 +698,14 @@ class DashboardPage(QWidget):
             box.addWidget(metric_label)
             self._stat_labels[route] = metric_label
 
-            action_button = make_button(action, ready, "arrow-right" if ready else None)
+            action_button = make_button(action, False, "arrow-right" if ready else None)
+            action_button.setObjectName("CardActionButton")
             action_button.setEnabled(ready)
             if ready:
                 action_button.clicked.connect(lambda checked=False, key=route: self.navigate.emit(key))
             box.addWidget(action_button)
             box.addStretch(1)
-            modules_grid.addWidget(panel, index // 2, index % 2)
+            modules_grid.addWidget(panel, index // 3, index % 3)
 
         root.addLayout(modules_grid)
         root.addStretch(1)
@@ -823,7 +850,7 @@ class TimetablePage(QWidget):
     def _update_tab_icons(self, active_index: int) -> None:
         icons = ("user-plus", "book", "calendar-check")
         for index, name in enumerate(icons):
-            color = "#334969" if index == active_index else "#64748B"
+            color = "#FFFFFF" if index == active_index else "#475569"
             self.tabs.setTabIcon(index, make_icon(name, color))
 
     def _ensure_tables(self, conn) -> None:
@@ -3807,14 +3834,14 @@ class AttendancePage(QWidget):
         sheet_box.addLayout(hdr)
 
         bar = QHBoxLayout()
-        bar.setSpacing(10)
+        bar.setSpacing(8)
         self.pin_input = QLineEdit()
         self.pin_input.setPlaceholderText("PIN (e.g. 24010-CM-001)")
-        self.pin_input.setMaximumWidth(180)
+        self.pin_input.setMinimumWidth(185)
         self.pin_input.returnPressed.connect(self.add_student)
         self.name_input = QLineEdit()
         self.name_input.setPlaceholderText("Student name (optional)")
-        self.name_input.setMaximumWidth(210)
+        self.name_input.setMinimumWidth(200)
         self.name_input.returnPressed.connect(self.add_student)
         add_btn = make_button("Add student", True, "plus")
         add_btn.clicked.connect(self.add_student)
@@ -3826,10 +3853,13 @@ class AttendancePage(QWidget):
         import_btn.clicked.connect(self.import_sheet)
         export_btn = make_button("Export CSV", icon_name="export")
         export_btn.clicked.connect(self.export_csv)
-        bar.addWidget(self.pin_input)
-        bar.addWidget(self.name_input)
-        bar.addWidget(add_btn)
-        bar.addWidget(load_btn)
+        input_row = QHBoxLayout()
+        input_row.setSpacing(8)
+        input_row.addWidget(self.pin_input, 1)
+        input_row.addWidget(self.name_input, 2)
+        input_row.addWidget(add_btn)
+        input_row.addWidget(load_btn)
+        sheet_box.addLayout(input_row)
         bar.addWidget(remove_btn)
         bar.addStretch()
         bar.addWidget(import_btn)
@@ -4259,8 +4289,9 @@ class CMSWindow(QMainWindow):
                 button.setToolTip(label)
                 button.setIcon(make_icon(icon_name, NAV_MUTED, 20))
                 button.setIconSize(QSize(19, 19))
-                button.setMinimumHeight(43)
+                button.setMinimumHeight(41)
                 button.setCheckable(True)
+                button.setFocusPolicy(Qt.NoFocus)
                 button.setCursor(Qt.PointingHandCursor)
                 button.clicked.connect(lambda checked=False, route=key: self.navigate(route))
                 side.addWidget(button)
@@ -4359,7 +4390,7 @@ class CMSWindow(QMainWindow):
             btn.setIcon(
                 make_icon(
                     self.nav_icon_names[item],
-                    "#3B6EA8" if selected else NAV_MUTED,
+                    "#FFFFFF" if selected else "#94A3B8",
                 )
             )
         labels = {route: label for route, label, _ in MODULES}
@@ -4380,9 +4411,15 @@ class CMSWindow(QMainWindow):
     def _db_checked(self, result):
         ok, message = result
         db_name = Path(get_db_path()).name
-        status_line = "●  SQLite connected" if ok else "●  SQLite unavailable"
-        detail_line = db_name if ok else message
-        self.db_status.setText(f"{status_line}\n{detail_line}")
+        dot = "#34D399" if ok else "#F87171"
+        label = "SQLite connected" if ok else "SQLite unavailable"
+        detail = db_name if ok else message
+        self.db_status.setTextFormat(Qt.RichText)
+        self.db_status.setText(
+            f'<span style="color:{dot}; font-size:9pt;">●</span>&nbsp;&nbsp;'
+            f'<span style="color:#E2E8F0; font-weight:600;">{html.escape(label)}</span>'
+            f'<br><span style="color:#94A3B8; font-size:7.5pt;">&nbsp;&nbsp;&nbsp;&nbsp;{html.escape(detail)}</span>'
+        )
         self.db_status.setToolTip(message)
         self.db_status.setProperty("connected", ok)
         self.db_status.style().unpolish(self.db_status)
@@ -4399,174 +4436,296 @@ class CMSWindow(QMainWindow):
 def apply_theme(app: QApplication):
     if hasattr(app.styleHints(), "setColorScheme"):
         app.styleHints().setColorScheme(Qt.ColorScheme.Light)
-    app.setFont(QFont("Segoe UI", 10))
-    app.setStyleSheet("""
-        * { font-family: "Segoe UI"; }
-        QWidget { color: #18263D; font-size: 10pt; }
-        QMainWindow, #AppShell, #MainArea, #PageScrollArea {
-            background: #f3f4f5;
-        }
-        QScrollArea > QWidget > QWidget, #PageSurface {
+    font_family = _pick_ui_font()
+    app.setFont(QFont(font_family, 10))
+    app.setStyleSheet(f"""
+        * {{ font-family: "{font_family}"; }}
+        QWidget {{ color: #1E293B; font-size: 9.5pt; }}
+        QMainWindow, #AppShell, #MainArea, #PageScrollArea {{
             background: #F4F6F9;
-        }
-        QScrollArea { border: 0; background: #f3f4f5; }
-        QScrollArea::viewport { background: #f3f4f5; border: 0; }
+        }}
+        QScrollArea > QWidget > QWidget, #PageSurface {{
+            background: #F4F6F9;
+        }}
+        QScrollArea {{ border: 0; background: #F4F6F9; }}
+        QScrollArea::viewport {{ background: #F4F6F9; border: 0; }}
 
-        #Sidebar { background: #272d37; border-right: 1px solid #383f4a; }
-        #BrandMark {
-            color: #FFFFFF; background: #566882; border-radius: 12px;
-            font-size: 16pt; font-weight: 900;
-            min-width: 42px; max-width: 42px; min-height: 42px; max-height: 42px;
-        }
-        #BrandName { color: #FFFFFF; font-size: 12pt; font-weight: 900; letter-spacing: 1.5px; }
-        #BrandCaption { color: #b7bbc2; font-size: 6.5pt; font-weight: 800; letter-spacing: 1px; }
-        #NavGroupLabel {
-            color: #949aa3; font-size: 7pt; font-weight: 850;
-            letter-spacing: 1.2px; padding: 15px 10px 6px;
-        }
-        QPushButton#NavButton {
-            color: #d5d8dd; background: transparent;
-            border: 1px solid transparent; border-left: 3px solid transparent;
-            border-radius: 10px; text-align: left; padding: 10px 12px;
-            font-size: 9.5pt; font-weight: 650;
-        }
-        QPushButton#NavButton:hover {
-            color: #FFFFFF; background: #2e343d; border-color: #2B3C58;
-        }
-        QPushButton#NavButton:checked {
-            color: #FFFFFF; background: #374354;
-            border-color: #526074; border-left: 3px solid #a9b6c9;
-        }
-        QPushButton#NavButton:focus { border-color: #a9b6c9; }
-        #SidebarRule { background: #293A54; }
-
-        #Topbar { background: #FFFFFF; border-bottom: 1px solid #e2e4e8; }
-        #Breadcrumb { color: #18263D; font-size: 10pt; font-weight: 850; letter-spacing: .9px; }
-        #TopbarContext { color: #718097; font-size: 8.5pt; }
-        #TopbarHint {
-            color: #354660; background: #ebeef2; border: 1px solid #d4d9e0;
-            border-radius: 999px; padding: 7px 13px; font-size: 8pt; font-weight: 800;
-        }
-        #DbStatus {
-            color: #d4d7dc; background: #2f3640; border: 1px solid #64748B;
-            border-radius: 10px; padding: 10px 12px; font-size: 8pt; font-weight: 700;
-        }
-        #DbStatus[connected="true"] {
-            color: #bfcde1; background: #273345; border-color: #485b77;
-        }
-
-        #PageTitle { color: #292e36; font-size: 21pt; font-weight: 850; }
-        #PageSubtitle, #Muted { color: #6f7378; font-size: 9pt; }
-        #SectionTitle { color: #2e343d; font-size: 12pt; font-weight: 850; }
-        QFrame#DashboardHero {
-            background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                stop:0 #272d37, stop:.58 #374355, stop:1 #47566d);
-            border: 1px solid #4e5868; border-radius: 19px;
-        }
-        #DashboardEyebrow { color: #bdc7d7; font-size: 7.5pt; font-weight: 850; letter-spacing: 1.2px; }
-        #DashboardTitle { color: #FFFFFF; font-size: 23pt; font-weight: 900; letter-spacing: -.6px; }
-        #DashboardSubtitle { color: #dadee3; font-size: 9.5pt; }
-        QFrame#Card, QFrame#ModuleCard {
-            background: #FFFFFF; border: 1px solid #dde0e4; border-radius: 15px;
-        }
-        QFrame#Card:hover, QFrame#ModuleCard:hover { border-color: #b3bac5; }
-        #CardTitle, #ModuleTitle { color: #2e343d; font-size: 11.5pt; font-weight: 850; }
-        #IconBadge {
-            background: #eef0f3; border: 1px solid #dadfe7; border-radius: 12px;
+        #Sidebar {{
+            background: #1C2431;
+            border-right: 1px solid #2A3446;
+        }}
+        #BrandMark {{
+            color: #FFFFFF;
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #4A6A94, stop:1 #334969);
+            border: 1px solid #5A7BA8;
+            border-radius: 10px;
+            font-size: 14pt; font-weight: 700;
             min-width: 40px; max-width: 40px; min-height: 40px; max-height: 40px;
-        }
-        #MetricLine {
-            color: #4f545c; background: #f1f2f4; border: 1px solid #e2e4e8;
-            border-radius: 8px; padding: 8px 10px; font-size: 8pt; font-weight: 700;
-        }
-        #StatusPill {
-            color: #334869; background: #eceff3; border: 1px solid #cfd6e1;
-            border-radius: 999px; padding: 4px 9px; font-size: 7pt; font-weight: 850;
-        }
-        #PlannedPill {
-            color: #8C601B; background: #FFF5E2; border: 1px solid #F0D9AA;
-            border-radius: 999px; padding: 4px 9px; font-size: 7pt; font-weight: 850;
-        }
+        }}
+        #BrandName {{ color: #F8FAFC; font-size: 11.5pt; font-weight: 700; letter-spacing: 1.4px; }}
+        #BrandCaption {{ color: #8B9BB2; font-size: 6.5pt; font-weight: 600; letter-spacing: 0.9px; }}
+        #NavGroupLabel {{
+            color: #64748B; font-size: 6.8pt; font-weight: 700;
+            letter-spacing: 1.1px; padding: 14px 10px 4px;
+        }}
+        QPushButton#NavButton {{
+            color: #CBD5E1; background: transparent;
+            border: 1px solid transparent;
+            border-left: 3px solid transparent;
+            border-radius: 8px; text-align: left; padding: 9px 12px;
+            font-size: 9.2pt; font-weight: 500;
+        }}
+        QPushButton#NavButton:hover {{
+            color: #FFFFFF; background: #263144;
+        }}
+        QPushButton#NavButton:checked {{
+            color: #FFFFFF; background: #2F3E55;
+            border: 1px solid #3E506C;
+            border-left: 3px solid #7BA3D6;
+            font-weight: 600;
+        }}
+        #SidebarRule {{ background: #2A3446; }}
 
-        #DialogPanel { background: #F8FAFD; border: 1px solid #DCE4EF; border-radius: 11px; }
-        #DialogSection { color: #263B59; background: #EDF2F8; border: 1px solid #dde0e4; border-radius: 7px; padding: 6px 10px; font-weight: 750; }
-        #CoPillWarn { color: #925B12; background: #FFF4D9; border: 1px solid #F1D18D; border-radius: 6px; padding: 3px 8px; font-size: 7.5pt; font-weight: 800; }
-        #WarnBanner { color: #8C5410; background: #FFF7E8; border: 1px solid #F2D39B; border-radius: 9px; padding: 10px 13px; font-size: 9pt; font-weight: 650; }
-        #InfoBanner { color: #2C5686; background: #ebeef2; border: 1px solid #d8dee6; border-radius: 9px; padding: 10px 13px; font-size: 9pt; font-weight: 650; }
-        #EmptyHint { color: #687991; background: #F8FAFD; border: 1px dashed #C7D3E2; border-radius: 9px; padding: 11px 13px; font-size: 9pt; }
-        #FieldLabel { color: #475569; font-size: 8.5pt; font-weight: 750; }
+        #Topbar {{
+            background: #FFFFFF;
+            border-bottom: 1px solid #E2E8F0;
+        }}
+        #Breadcrumb {{
+            color: #0F172A; font-size: 9pt; font-weight: 700; letter-spacing: 0.8px;
+        }}
+        #TopbarContext {{ color: #64748B; font-size: 8.2pt; }}
+        #TopbarHint {{
+            color: #334969; background: #F1F5F9; border: 1px solid #E2E8F0;
+            border-radius: 12px; padding: 5px 12px; font-size: 7.8pt; font-weight: 600;
+        }}
+        #DbStatus {{
+            color: #CBD5E1; background: #242E3F; border: 1px solid #334155;
+            border-radius: 10px; padding: 10px 12px; font-size: 8pt; font-weight: 500;
+        }}
+        #DbStatus[connected="true"] {{
+            background: #202C3D; border-color: #2E4158;
+        }}
 
-        QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QPlainTextEdit {
-            color: #18263D; background: #FFFFFF; border: 1px solid #cbcfd6;
-            border-radius: 8px; padding: 8px 10px; min-height: 21px;
-            selection-background-color: #d8dee6; selection-color: #273344;
-        }
-        QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QDateEdit:hover, QPlainTextEdit:hover { border-color: #95a3b7; }
-        QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus, QPlainTextEdit:focus { border: 1.5px solid #475d7f; }
-        QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QDateEdit:disabled, QPlainTextEdit:disabled { color: #8794A7; background: #f0f1f3; border-color: #DCE3EC; }
-        QComboBox::drop-down { width: 30px; background: #eef0f3; border-left: 1px solid #dde0e5; border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
-        QComboBox::down-arrow { image: none; width: 0; height: 0; }
-        QComboBox QAbstractItemView { color: #18263D; background: #FFFFFF; border: 1px solid #cbcfd6; selection-background-color: #e9ecf0; selection-color: #2C5686; padding: 5px; }
-        QSpinBox, QDoubleSpinBox { padding-right: 34px; }
-        QSpinBox::up-button, QDoubleSpinBox::up-button { width: 28px; background: #eef0f3; border-left: 1px solid #dde0e5; border-bottom: 1px solid #dde0e5; border-top-right-radius: 7px; }
-        QSpinBox::down-button, QDoubleSpinBox::down-button { width: 28px; background: #eef0f3; border-left: 1px solid #dde0e5; border-top: 1px solid #dde0e5; border-bottom-right-radius: 7px; }
-        QSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover { background: #e4e8ed; }
+        #PageTitle {{ color: #0F172A; font-size: 19pt; font-weight: 700; letter-spacing: -0.3px; }}
+        #PageSubtitle, #Muted {{ color: #64748B; font-size: 9pt; }}
+        #SectionTitle {{ color: #1E293B; font-size: 11.5pt; font-weight: 700; }}
 
-        QPushButton, QPushButton#ActionButton {
-            color: #263A56; background: #FFFFFF; border: 1px solid #C9D5E4;
-            border-radius: 9px; padding: 9px 14px; font-weight: 750; min-height: 21px;
-        }
-        QPushButton:hover, QPushButton#ActionButton:hover { color: #2C5686; background: #eef0f3; border-color: #acb6c4; }
-        QPushButton:pressed, QPushButton#ActionButton:pressed { background: #dfe3ea; border-color: #95a1b2; }
-        QPushButton:focus, QPushButton#ActionButton:focus { border: 1.5px solid #475d7f; }
-        QPushButton[primary="true"], QPushButton#ActionButton[primary="true"] { color: #FFFFFF; background: #334969; border: 1px solid #334969; font-weight: 800; }
-        QPushButton[primary="true"]:hover, QPushButton#ActionButton[primary="true"]:hover { color: #FFFFFF; background: #283a54; border-color: #283a54; }
-        QPushButton[primary="true"]:pressed, QPushButton#ActionButton[primary="true"]:pressed { color: #FFFFFF; background: #1f2d41; border-color: #1f2d41; }
-        QPushButton[primary="true"]:disabled, QPushButton#ActionButton[primary="true"]:disabled { color: #E7EFFC; background: #8AADE0; border-color: #8AADE0; }
-        QPushButton:disabled, QPushButton#ActionButton:disabled { color: #8794A7; background: #EEF2F6; border-color: #DCE3EC; }
-        QToolButton { color: #2C405D; background: #FFFFFF; border: 1px solid #C8D4E3; border-radius: 8px; padding: 7px; }
-        QToolButton:hover { color: #2C5686; background: #eef0f3; border-color: #acb6c4; }
+        QFrame#DashboardHero {{
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                stop:0 #1C2431, stop:0.55 #28384E, stop:1 #334969);
+            border: 1px solid #3B5273;
+            border-radius: 16px;
+        }}
+        #DashboardEyebrow {{
+            color: #93B4DC; font-size: 7.2pt; font-weight: 700; letter-spacing: 1.3px;
+        }}
+        #DashboardTitle {{
+            color: #FFFFFF; font-size: 21pt; font-weight: 700; letter-spacing: -0.4px;
+        }}
+        #DashboardSubtitle {{ color: #CBD5E1; font-size: 9.5pt; }}
+        QPushButton#HeroPrimaryButton {{
+            color: #1E293B; background: #FFFFFF; border: 1px solid #FFFFFF;
+            border-radius: 9px; padding: 9px 18px; font-weight: 600; min-height: 22px;
+        }}
+        QPushButton#HeroPrimaryButton:hover {{
+            color: #0F172A; background: #EFF6FF; border-color: #DBEAFE;
+        }}
+        QPushButton#HeroSecondaryButton {{
+            color: #F1F5F9; background: rgba(255, 255, 255, 18); border: 1px solid rgba(255, 255, 255, 65);
+            border-radius: 9px; padding: 9px 18px; font-weight: 600; min-height: 22px;
+        }}
+        QPushButton#HeroSecondaryButton:hover {{
+            color: #FFFFFF; background: rgba(255, 255, 255, 34); border-color: rgba(255, 255, 255, 110);
+        }}
 
-        QTabWidget::pane { background: transparent; border: 0; margin-top: 10px; }
-        QTabBar { background: #e8eaed; border: 1px solid #d6d9de; border-radius: 12px; padding: 5px; }
-        QTabBar::tab {
-            color: #475569; background: #f5f6f7; padding: 12px 18px;
-            margin: 0 4px; border: 1px solid #d5d8dd; border-radius: 9px;
-            font-size: 9.5pt; font-weight: 800; min-width: 125px;
-        }
-        QTabBar::tab:hover { color: #273344; background: #FFFFFF; border-color: #acb6c4; }
-        QTabBar::tab:selected {
-            color: #FFFFFF; background: #334969; border: 1px solid #273953;
-        }
-        QTableWidget, QTableWidget#AddedTopics, QTableWidget#MarksTable {
-            color: #18263D; background: #FFFFFF; alternate-background-color: #f5f6f7;
-            border: 1px solid #dde0e4; border-radius: 9px; gridline-color: #e2e4e8;
-            selection-background-color: #dfe3ea; selection-color: #292e36; outline: 0;
-        }
-        QTableWidget::item { min-height: 34px; padding: 7px 10px; border-bottom: 1px solid #eceef1; }
-        QTableWidget::item:hover { background: #ebeef2; }
-        QHeaderView { background: #edeff2; border: 0; }
-        QHeaderView::section { color: #475569; background: #edeff2; border: 0; border-right: 1px solid #dde0e4; border-bottom: 1px solid #d7dadf; padding: 10px 7px; font-size: 9pt; font-weight: 750; }
-        QTableCornerButton::section { background: #edeff2; border: 0; border-right: 1px solid #dde0e4; border-bottom: 1px solid #d7dadf; }
-        QTextBrowser#PaperPreview { color: #18263D; background: #f0f1f3; border: 1px solid #d9dce0; border-radius: 9px; padding: 5px; }
+        QFrame#Card, QFrame#ModuleCard {{
+            background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 13px;
+        }}
+        QFrame#ModuleCard:hover {{
+            border-color: #94A3B8;
+        }}
+        #CardTitle, #ModuleTitle {{ color: #0F172A; font-size: 11pt; font-weight: 700; }}
+        #IconBadge {{
+            background: #EFF4FA; border: 1px solid #DCE5F0; border-radius: 10px;
+            min-width: 38px; max-width: 38px; min-height: 38px; max-height: 38px;
+        }}
+        #MetricLine {{
+            color: #475569; background: #F8FAFC; border: 1px solid #E8EDF4;
+            border-radius: 8px; padding: 7px 10px; font-size: 7.9pt; font-weight: 500;
+        }}
+        #StatusPill {{
+            color: #2C5282; background: #EFF4FA; border: 1px solid #D1DFEE;
+            border-radius: 10px; padding: 3px 10px; font-size: 7pt; font-weight: 700;
+            letter-spacing: 0.4px;
+        }}
+        #PlannedPill {{
+            color: #92400E; background: #FEF3C7; border: 1px solid #FDE68A;
+            border-radius: 10px; padding: 3px 10px; font-size: 7pt; font-weight: 700;
+            letter-spacing: 0.4px;
+        }}
 
-        QScrollBar:vertical { background: #eceef1; width: 10px; margin: 2px; border-radius: 5px; }
-        QScrollBar::handle:vertical { background: #babec5; min-height: 28px; border-radius: 5px; }
-        QScrollBar::handle:vertical:hover { background: #949aa3; }
-        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-        QScrollBar:horizontal { background: #eceef1; height: 10px; margin: 2px; border-radius: 5px; }
-        QScrollBar::handle:horizontal { background: #babec5; min-width: 28px; border-radius: 5px; }
-        QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
-        QCheckBox { color: #475569; spacing: 8px; font-weight: 650; }
-        QCheckBox::indicator { width: 17px; height: 17px; }
-        QCheckBox::indicator:unchecked { background: #FFFFFF; border: 1px solid #91A0B3; border-radius: 4px; }
-        QCheckBox::indicator:checked { background: #334969; border: 1px solid #334969; border-radius: 4px; }
-        QProgressBar { color: #475569; background: #E5EBF3; border: 0; border-radius: 6px; text-align: center; min-height: 11px; }
-        QProgressBar::chunk { background: #475d7f; border-radius: 6px; }
-        QStatusBar { color: #66758C; background: #FFFFFF; border-top: 1px solid #E1E7F0; }
-        QToolTip { color: #F8FAFF; background: #272d37; border: 1px solid #565e69; padding: 6px 9px; border-radius: 6px; }
-        QDialog, QMessageBox { color: #18263D; background: #FFFFFF; }
-        QDialog QLabel, QMessageBox QLabel { color: #18263D; }
+        QPushButton#CardActionButton {{
+            color: #334969; background: #F8FAFC; border: 1px solid #CBD5E1;
+            border-radius: 9px; padding: 8px 14px; font-weight: 600; min-height: 20px;
+        }}
+        QPushButton#CardActionButton:hover {{
+            color: #FFFFFF; background: #334969; border-color: #334969;
+        }}
+        QPushButton#CardActionButton:pressed {{
+            color: #FFFFFF; background: #263854; border-color: #263854;
+        }}
+
+        #DialogPanel {{ background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; }}
+        #DialogSection {{ color: #1E293B; background: #F1F5F9; border: 1px solid #E2E8F0; border-radius: 7px; padding: 6px 10px; font-weight: 600; }}
+        #CoPillWarn {{ color: #92400E; background: #FEF3C7; border: 1px solid #FCD34D; border-radius: 10px; padding: 4px 10px; font-size: 7.5pt; font-weight: 700; }}
+        #WarnBanner {{ color: #92400E; background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 9px; padding: 10px 14px; font-size: 8.8pt; font-weight: 500; }}
+        #InfoBanner {{ color: #2C5282; background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 9px; padding: 10px 14px; font-size: 8.8pt; font-weight: 500; }}
+        #EmptyHint {{ color: #64748B; background: #F8FAFC; border: 1px dashed #CBD5E1; border-radius: 9px; padding: 12px 14px; font-size: 8.8pt; }}
+        #FieldLabel {{ color: #475569; font-size: 8.2pt; font-weight: 600; }}
+
+        QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QPlainTextEdit {{
+            color: #1E293B; background: #FFFFFF; border: 1px solid #CBD5E1;
+            border-radius: 8px; padding: 7px 10px; min-height: 22px;
+            selection-background-color: #DBEAFE; selection-color: #1E3A5F;
+        }}
+        QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QDateEdit:hover, QPlainTextEdit:hover {{
+            border-color: #94A3B8;
+        }}
+        QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus, QPlainTextEdit:focus {{
+            border: 1.5px solid #334969;
+        }}
+        QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QDateEdit:disabled, QPlainTextEdit:disabled {{
+            color: #94A3B8; background: #F1F5F9; border-color: #E2E8F0;
+        }}
+        QComboBox::drop-down {{
+            width: 28px; background: #F8FAFC; border-left: 1px solid #E2E8F0;
+            border-top-right-radius: 7px; border-bottom-right-radius: 7px;
+        }}
+        QComboBox::down-arrow {{ image: none; width: 0; height: 0; }}
+        QComboBox QAbstractItemView {{
+            color: #1E293B; background: #FFFFFF; border: 1px solid #CBD5E1;
+            selection-background-color: #EFF4FA; selection-color: #1E3A5F;
+            padding: 4px; outline: 0;
+        }}
+        QSpinBox, QDoubleSpinBox {{ padding-right: 32px; }}
+        QSpinBox::up-button, QDoubleSpinBox::up-button {{
+            width: 26px; background: #F8FAFC; border-left: 1px solid #E2E8F0;
+            border-bottom: 1px solid #E2E8F0; border-top-right-radius: 7px;
+        }}
+        QSpinBox::down-button, QDoubleSpinBox::down-button {{
+            width: 26px; background: #F8FAFC; border-left: 1px solid #E2E8F0;
+            border-top: 1px solid #E2E8F0; border-bottom-right-radius: 7px;
+        }}
+        QSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {{
+            background: #EFF4FA;
+        }}
+
+        QPushButton, QPushButton#ActionButton {{
+            color: #334155; background: #FFFFFF; border: 1px solid #CBD5E1;
+            border-radius: 8px; padding: 8px 14px; font-weight: 600; min-height: 20px;
+        }}
+        QPushButton:hover, QPushButton#ActionButton:hover {{
+            color: #1E293B; background: #F1F5F9; border-color: #94A3B8;
+        }}
+        QPushButton:pressed, QPushButton#ActionButton:pressed {{
+            background: #E2E8F0; border-color: #94A3B8;
+        }}
+        QPushButton:focus, QPushButton#ActionButton:focus {{
+            border: 1.5px solid #4A6A94;
+        }}
+        QPushButton[primary="true"], QPushButton#ActionButton[primary="true"] {{
+            color: #FFFFFF; background: #334969; border: 1px solid #334969; font-weight: 600;
+        }}
+        QPushButton[primary="true"]:hover, QPushButton#ActionButton[primary="true"]:hover {{
+            color: #FFFFFF; background: #263854; border-color: #263854;
+        }}
+        QPushButton[primary="true"]:pressed, QPushButton#ActionButton[primary="true"]:pressed {{
+            color: #FFFFFF; background: #1C2A40; border-color: #1C2A40;
+        }}
+        QPushButton[primary="true"]:disabled, QPushButton#ActionButton[primary="true"]:disabled {{
+            color: #E2E8F0; background: #94A3B8; border-color: #94A3B8;
+        }}
+        QPushButton:disabled, QPushButton#ActionButton:disabled {{
+            color: #94A3B8; background: #F8FAFC; border-color: #E2E8F0;
+        }}
+        QToolButton {{
+            color: #334155; background: #FFFFFF; border: 1px solid #CBD5E1;
+            border-radius: 7px; padding: 5px;
+        }}
+        QToolButton:hover {{ color: #1E293B; background: #F1F5F9; border-color: #94A3B8; }}
+
+        QTabWidget::pane {{ background: transparent; border: 0; margin-top: 8px; }}
+        QTabBar {{
+            background: #ECEFF4; border: 1px solid #DDE3EC;
+            border-radius: 10px; padding: 4px;
+        }}
+        QTabBar::tab {{
+            color: #475569; background: transparent; padding: 10px 16px;
+            margin: 0 3px; border: 1px solid transparent; border-radius: 8px;
+            font-size: 9pt; font-weight: 600; min-width: 110px;
+        }}
+        QTabBar::tab:hover {{ color: #0F172A; background: #FFFFFF; border-color: #DDE3EC; }}
+        QTabBar::tab:selected {{
+            color: #FFFFFF; background: #334969; border: 1px solid #263854; font-weight: 600;
+        }}
+        QTabBar#AdmissionsTabs {{
+            background: #ECEFF4; border: 1px solid #DDE3EC;
+            border-radius: 10px; padding: 3px;
+        }}
+        QTabBar#AdmissionsTabs::tab {{
+            min-width: 0px; padding: 8px 13px; margin: 0 2px;
+            font-size: 8.6pt; font-weight: 600; border-radius: 7px;
+        }}
+        QTabBar::scroller {{ width: 28px; }}
+        QTabBar QToolButton {{
+            background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 6px; padding: 2px;
+        }}
+
+        QTableWidget, QTableWidget#AddedTopics, QTableWidget#MarksTable {{
+            color: #1E293B; background: #FFFFFF; alternate-background-color: #F8FAFC;
+            border: 1px solid #E2E8F0; border-radius: 8px; gridline-color: #EEF2F6;
+            selection-background-color: #E6EEF8; selection-color: #0F172A; outline: 0;
+        }}
+        QTableWidget::item {{
+            min-height: 32px; padding: 6px 10px; border-bottom: 1px solid #F1F5F9;
+        }}
+        QTableWidget::item:hover {{ background: #F1F5F9; }}
+        QHeaderView {{ background: #F1F5F9; border: 0; }}
+        QHeaderView::section {{
+            color: #475569; background: #F1F5F9; border: 0;
+            border-right: 1px solid #E2E8F0; border-bottom: 1px solid #CBD5E1;
+            padding: 9px 8px; font-size: 8.4pt; font-weight: 700;
+        }}
+        QTableCornerButton::section {{
+            background: #F1F5F9; border: 0;
+            border-right: 1px solid #E2E8F0; border-bottom: 1px solid #CBD5E1;
+        }}
+        QTextBrowser#PaperPreview {{
+            color: #1E293B; background: #F8FAFC; border: 1px solid #E2E8F0;
+            border-radius: 10px; padding: 4px;
+        }}
+
+        QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; border-radius: 4px; }}
+        QScrollBar::handle:vertical {{ background: #CBD5E1; min-height: 30px; border-radius: 4px; }}
+        QScrollBar::handle:vertical:hover {{ background: #94A3B8; }}
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+        QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 2px; border-radius: 4px; }}
+        QScrollBar::handle:horizontal {{ background: #CBD5E1; min-width: 30px; border-radius: 4px; }}
+        QScrollBar::handle:horizontal:hover {{ background: #94A3B8; }}
+        QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
+
+        QCheckBox {{ color: #334155; spacing: 8px; font-weight: 500; }}
+        QCheckBox::indicator {{ width: 16px; height: 16px; }}
+        QCheckBox::indicator:unchecked {{ background: #FFFFFF; border: 1.5px solid #94A3B8; border-radius: 4px; }}
+        QCheckBox::indicator:unchecked:hover {{ border-color: #334969; }}
+        QCheckBox::indicator:checked {{ background: #334969; border: 1.5px solid #334969; border-radius: 4px; }}
+
+        QProgressBar {{ color: #475569; background: #E2E8F0; border: 0; border-radius: 5px; text-align: center; min-height: 10px; }}
+        QProgressBar::chunk {{ background: #334969; border-radius: 5px; }}
+        QStatusBar {{ color: #64748B; background: #FFFFFF; border-top: 1px solid #E2E8F0; font-size: 8.2pt; }}
+        QToolTip {{ color: #F8FAFC; background: #1E293B; border: 1px solid #334155; padding: 6px 10px; border-radius: 6px; font-size: 8.2pt; }}
+        QDialog, QMessageBox {{ color: #1E293B; background: #FFFFFF; }}
+        QDialog QLabel, QMessageBox QLabel {{ color: #1E293B; }}
     """)
 
 
