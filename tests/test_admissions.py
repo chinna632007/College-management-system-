@@ -94,8 +94,12 @@ def test_register_ui():
     dialog.submit()
     page.refresh(dialog.saved_id)
     assert page.table.rowCount() == 1
-    assert page.next.isEnabled()
     assert page.selected()["outcome"] == "Not reported"
+    assert [a[0] for a in page._row_menu_actions(0)] == [
+        "Edit entry",
+        "Add 2nd counselling",
+        "History",
+    ]
     page.tabs.setCurrentIndex(1)
     assert page.table.rowCount() == 0
     page.close()

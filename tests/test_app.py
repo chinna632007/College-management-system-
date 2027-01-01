@@ -113,7 +113,7 @@ class TestCMSWindow(unittest.TestCase):
         self.assertIn("#334969", self.app.styleSheet())
         self.assertEqual(
             timetable.palette().color(timetable.backgroundRole()).name(),
-            "#f4f6f9",
+            "#e8ecf2",
         )
 
     def test_question_paper_filters_semesters_subjects_and_chapters(self):

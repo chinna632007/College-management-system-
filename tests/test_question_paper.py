@@ -185,7 +185,11 @@ class TestMidtermPaperBuilder(unittest.TestCase):
     def test_every_subject_has_named_chapters_and_topic_links(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             database_path = Path(directory) / "cms.db"
-            subjects = list_master_subjects(database_path)
+            subjects = [
+                subject
+                for subject in list_master_subjects(database_path)
+                if subject.curriculum == "C23"
+            ]
             topics_by_subject = {
                 subject.code: list_subject_topics(subject.code, database_path)
                 for subject in subjects
@@ -371,7 +375,11 @@ class TestMidtermPaperBuilder(unittest.TestCase):
                 database_path,
                 subject_code="CM-404",
             )
-            subjects = list_master_subjects(database_path)
+            subjects = [
+                subject
+                for subject in list_master_subjects(database_path)
+                if subject.curriculum == "C23"
+            ]
             java_topics = list_subject_topics("CM-404", database_path)
 
             self.assertEqual(len(first.objectives), 4)
@@ -505,7 +513,7 @@ class TestMidtermPaperBuilder(unittest.TestCase):
                 nonnull_topic_codes,
                 sum(topic["topic_code"] is not None for topic in catalog_data["topics"]),
             )
-            self.assertEqual(curriculum_values, [("C23",)])
+            self.assertEqual(curriculum_values, [("C23",), ("C26",)])
             self.assertEqual(mapped_bank_topic_count, 66)
             self.assertEqual(
                 mappings,

@@ -255,6 +255,10 @@ class COMarksStore:
                 conn.execute(
                     "ALTER TABLE co_student_marks ADD COLUMN assignments_json TEXT NOT NULL DEFAULT '{}'"
                 )
+            if "ec1" not in columns:
+                conn.execute("ALTER TABLE co_student_marks ADD COLUMN ec1 REAL")
+            if "ec2" not in columns:
+                conn.execute("ALTER TABLE co_student_marks ADD COLUMN ec2 REAL")
             # Backfill shared mid-level CO formats from any existing shift-level configs.
             conn.execute(
                 """
@@ -455,9 +459,9 @@ class COMarksStore:
             exam_id = int(row[0])
             student_rows = conn.execute(
                 """
-                SELECT s.pin, s.marks_json, s.assignments_json, e.ec1, e.ec2
+                SELECT s.pin, s.marks_json, s.assignments_json,
+                       s.ec1, s.ec2
                 FROM co_student_marks s
-                LEFT JOIN student_ec_activities e ON e.pin = s.pin
                 WHERE s.exam_id = ?
                 ORDER BY s.pin COLLATE NOCASE
                 """,
@@ -565,37 +569,49 @@ class COMarksStore:
             exam_id = self._get_or_create_exam_id(
                 conn, academic_year, semester, shift, subject_code, mid_exam
             )
-            conn.execute(
-                """
-                INSERT INTO co_student_marks (
-                    exam_id, pin, marks_json, assignments_json, updated_at
-                ) VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(exam_id, pin) DO UPDATE SET
-                    marks_json = excluded.marks_json,
-                    assignments_json = excluded.assignments_json,
-                    updated_at = excluded.updated_at
-                """,
-                (
-                    exam_id,
-                    clean_pin,
-                    json.dumps(clean_marks),
-                    json.dumps(clean_assignments),
-                    now,
-                ),
-            )
+            clean_ec1 = parse_mark(ec1, EC_MAX_MARKS) if (update_ec or ec1 is not None) else None
+            clean_ec2 = parse_mark(ec2, EC_MAX_MARKS) if (update_ec or ec2 is not None) else None
             if update_ec or ec1 is not None or ec2 is not None:
-                clean_ec1 = parse_mark(ec1, EC_MAX_MARKS)
-                clean_ec2 = parse_mark(ec2, EC_MAX_MARKS)
                 conn.execute(
                     """
-                    INSERT INTO student_ec_activities (pin, ec1, ec2, updated_at)
-                    VALUES (?, ?, ?, ?)
-                    ON CONFLICT(pin) DO UPDATE SET
+                    INSERT INTO co_student_marks (
+                        exam_id, pin, marks_json, assignments_json, ec1, ec2, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(exam_id, pin) DO UPDATE SET
+                        marks_json = excluded.marks_json,
+                        assignments_json = excluded.assignments_json,
                         ec1 = excluded.ec1,
                         ec2 = excluded.ec2,
                         updated_at = excluded.updated_at
                     """,
-                    (clean_pin, clean_ec1, clean_ec2, now),
+                    (
+                        exam_id,
+                        clean_pin,
+                        json.dumps(clean_marks),
+                        json.dumps(clean_assignments),
+                        clean_ec1,
+                        clean_ec2,
+                        now,
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO co_student_marks (
+                        exam_id, pin, marks_json, assignments_json, updated_at
+                    ) VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(exam_id, pin) DO UPDATE SET
+                        marks_json = excluded.marks_json,
+                        assignments_json = excluded.assignments_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        exam_id,
+                        clean_pin,
+                        json.dumps(clean_marks),
+                        json.dumps(clean_assignments),
+                        now,
+                    ),
                 )
             conn.execute(
                 "UPDATE co_exam_configs SET updated_at = ? WHERE id = ?",
