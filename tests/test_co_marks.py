@@ -17,7 +17,7 @@ from co_marks import (
     parse_mark,
 )
 from main import CMSWindow
-from qt_app import _COFormatDialog, _StudentMarksDialog, apply_theme
+from qt_app import _COFormatDialog, _StudentMarksDialog, apply_theme, next_pin_number
 from timetable.service import TimetableService
 
 
@@ -43,6 +43,13 @@ class TestCOMarksLogicAndStore(unittest.TestCase):
         total, co_totals = compute_student_totals(q_cos, marks)
         self.assertEqual(total, 20.0)
         self.assertEqual(co_totals, {"CO1": 1.5, "CO2": 3.0, "CO4": 7.5, "CO5": 8.0})
+
+    def test_next_pin_number_follows_pattern(self):
+        self.assertEqual(next_pin_number("24010-CM-001"), "24010-CM-002")
+        self.assertEqual(next_pin_number("24010-CM-009"), "24010-CM-010")
+        self.assertEqual(next_pin_number("26010CS001"), "26010CS002")
+        self.assertEqual(next_pin_number("26010CS099"), "26010CS100")
+        self.assertEqual(next_pin_number("NO-DIGITS"), "")
 
     def test_parse_mark_validates_bounds(self):
         self.assertIsNone(parse_mark("", 3.0))
@@ -89,20 +96,19 @@ class TestCOMarksLogicAndStore(unittest.TestCase):
                 self.assertEqual(len(recorded), 1)
                 self.assertEqual(recorded[0].student_count, 1)
 
-                # EC1/EC2 are common across papers for the same PIN.
+                # EC1/EC2 are stored per exam and per student (not shared across papers).
                 store.upsert_student_marks(
                     "2026-27", 4, "1st Shift", "CM-404", "Mid 2",
                     "23001-CM-001", {"1a": 1.0},
                 )
                 _, mid2_students = store.load_exam("2026-27", 4, "1st Shift", "CM-404", "Mid 2")
-                self.assertEqual(mid2_students[0].ec1, 4.0)
-                self.assertEqual(mid2_students[0].ec2, 5.0)
+                self.assertIsNone(mid2_students[0].ec1)
+                self.assertIsNone(mid2_students[0].ec2)
 
-                # Deleting Mid 1 keeps Mid 2 and common EC intact.
+                # Deleting Mid 1 keeps Mid 2 intact.
                 store.delete_student_marks("2026-27", 4, "1st Shift", "CM-404", "Mid 1", "23001-CM-001")
                 _, remaining = store.load_exam("2026-27", 4, "1st Shift", "CM-404", "Mid 1")
                 self.assertEqual(remaining, [])
-                self.assertEqual(store.get_student_ec("23001-CM-001"), (4.0, 5.0))
             finally:
                 if previous is None:
                     os.environ.pop("DB_PATH", None)
@@ -175,7 +181,6 @@ class TestCOMarksEntryPage(unittest.TestCase):
         # Cannot add student before CO format is explicitly set.
         self.assertFalse(page._co_format_set)
         self.assertIn("not set yet", page.co_summary.text())
-        page.pin_input.setText("23001-CM-001")
         with patch("qt_app.QMessageBox.warning") as mock_warn:
             page.add_student()
             mock_warn.assert_called_once()
@@ -209,6 +214,14 @@ class TestCOMarksEntryPage(unittest.TestCase):
         dialog.assignment_inputs["A3"].setText("4.5")
         dialog.ec1_input.setText("4")
         dialog.ec2_input.setText("5")
+        # Submitting with missing questions must warn and keep dialog open.
+        with patch("qt_app.QMessageBox.warning") as mock_warn:
+            dialog._submit()
+            mock_warn.assert_called_once()
+        self.assertEqual(dialog.parsed_marks, {})
+        for key in dialog.inputs:
+            if not dialog.inputs[key].text().strip():
+                dialog.inputs[key].setText("0")
         dialog._submit()
         self.assertEqual(dialog.parsed_marks["1a"], 1.0)
         self.assertEqual(dialog.parsed_marks["2"], 3.0)
@@ -217,18 +230,24 @@ class TestCOMarksEntryPage(unittest.TestCase):
         self.assertEqual(dialog.parsed_ec1, 4.0)
         self.assertEqual(dialog.parsed_ec2, 5.0)
 
-        page.pin_input.setText("23001-CM-001")
-        with patch.object(
-            page,
-            "_prompt_student_marks",
-            return_value=(
-                dialog.parsed_marks,
-                dialog.parsed_assignments,
-                dialog.parsed_ec1,
-                dialog.parsed_ec2,
+        with (
+            patch(
+                "qt_app.QInputDialog.getText",
+                return_value=("23001-CM-001", True),
+            ),
+            patch.object(
+                page,
+                "_prompt_student_marks",
+                return_value=(
+                    dialog.parsed_marks,
+                    dialog.parsed_assignments,
+                    dialog.parsed_ec1,
+                    dialog.parsed_ec2,
+                ),
             ),
         ):
             page.add_student()
+        self.assertFalse(hasattr(page, "pin_input"))
         self.assertFalse(hasattr(page, "name_input"))
         self.assertEqual(page.marks_table.rowCount(), 1)
 

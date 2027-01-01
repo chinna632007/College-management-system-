@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QLabel,
     QLineEdit, QMessageBox, QTabBar, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
-from qt_app import _icon_badge, card, heading, make_button, SymbolComboBox
+from qt_app import _icon_badge, bind_row_context_menu, card, heading, make_button, SymbolComboBox
 from . import excel
 from .register import (FIRST, SECOND, SLIDE, TRANSFER, DETAINED, OUTCOMES, OCCUPIED,
                        PERSON, active_rows, database, records, save)
@@ -179,9 +179,9 @@ class AdmissionsPage(QWidget):
         box.addLayout(filters)
         tools = QHBoxLayout()
         tools.setSpacing(8)
-        self.edit = action(tools, "Edit entry", self.edit_entry, False, "document")
-        self.next = action(tools, "Add step", self.add_step, False, "plus")
-        self.history = action(tools, "History", self.show_history, False, "clock")
+        row_hint = QLabel("Double-click to edit · Right-click a row for options")
+        row_hint.setObjectName("Muted")
+        tools.addWidget(row_hint, 0, Qt.AlignVCenter)
         tools.addStretch()
         self.template = action(tools, "Template", lambda: self.export(True), False, "document")
         action(tools, "Export Excel", self.export, False, "export")
@@ -211,6 +211,7 @@ class AdmissionsPage(QWidget):
         self.tabs.currentChanged.connect(self.change_list)
         self.table.itemSelectionChanged.connect(self.selection)
         self.table.cellDoubleClicked.connect(lambda *_: self.edit_entry())
+        bind_row_context_menu(self.table, self._row_menu_actions)
         self.change_list()
 
     @property
@@ -299,10 +300,18 @@ class AdmissionsPage(QWidget):
         return self.visible[indexes[0].row()] if indexes else None
 
     def selection(self):
+        return
+
+    def _row_menu_actions(self, _row):
         row = self.selected()
-        for button in (self.edit, self.next, self.history):
-            button.setEnabled(bool(row))
-        self.next.setText("Add 2nd counselling" if row and row["stage"] == FIRST else "Add step")
+        if not row:
+            return []
+        next_label = "Add 2nd counselling" if row["stage"] == FIRST else "Add step"
+        return [
+            ("Edit entry", "document", self.edit_entry),
+            (next_label, "plus", self.add_step),
+            ("History", "clock", self.show_history),
+        ]
 
     def new_student(self):
         self.open_editor(self.stage if self.stage in OUTCOMES else FIRST)

@@ -252,11 +252,83 @@ def ensure_master_tables(conn: sqlite3.Connection | None = None) -> None:
             c23_exams,
         )
 
+        _seed_c26_subjects(connection)
         _populate_unified_question_bank(connection)
         connection.commit()
     finally:
         if owns_conn:
             connection.close()
+
+
+C26_SUBJECTS: tuple[tuple[str, str, int, str], ...] = (
+    # Semester 1 (First Year) — from CME-COMPUTER-ENGINEERING_compressed.pdf
+    ("26CM101T", "English Communication", 1, ""),
+    ("26CM102T", "Engineering Mathematics", 1, ""),
+    ("26CM103T", "Engineering Physics", 1, ""),
+    ("26CM104T", "Engineering Chemistry", 1, ""),
+    ("26CM105T", "Python Programming", 1, "Python"),
+    ("26CM106A", "Coding Fundamentals", 1, ""),
+    ("26CM107L", "Python Programming Lab", 1, "Python"),
+    ("26CM108L", "Computer Hardware Lab", 1, ""),
+    ("26CM109L", "Physics and Chemistry Lab", 1, ""),
+    ("26CM110L", "Computer and Digital Skills Lab", 1, ""),
+    # Semester 3
+    ("26CM301T", "Data Structures through Python", 3, "Python"),
+    ("26CM302T", "Database Management Systems", 3, "SQL"),
+    ("26CM303T", "Operating Systems", 3, ""),
+    ("26CM304E", "Engineering Mathematics II", 3, ""),
+    ("26CM305E", "Digital Electronics", 3, ""),
+    ("26CM306E", "Computer Organization", 3, ""),
+    ("26CM307A", "Multimedia", 3, ""),
+    ("26CM308L", "Data Structures through Python Lab", 3, "Python"),
+    ("26CM309L", "DBMS Lab", 3, "SQL"),
+    ("26CM310L", "Linux Practicals", 3, ""),
+    # Semester 4
+    ("26CM401T", "Web Technologies", 4, "HTML/CSS/JS"),
+    ("26CM402T", "OOP through Java", 4, "Java"),
+    ("26CM403T", "Computer Networks", 4, ""),
+    ("26CM404E", "Cyber Security", 4, ""),
+    ("26CM405E", "Cloud Computing", 4, ""),
+    ("26CM406A", "Troubleshooting of Computer Networks", 4, ""),
+    ("26CM407L", "Web Technologies Lab", 4, "HTML/CSS/JS"),
+    ("26CM408L", "Communication & Employability Skills", 4, ""),
+    ("26CM409L", "Java Lab", 4, "Java"),
+    # Semester 5
+    ("26CM501T", "Basics of Quantum Computing", 5, ""),
+    ("26CM502T", "Software Engineering", 5, ""),
+    ("26CM503T", "Android Programming", 5, "Java"),
+    ("26CM504E", "IoT", 5, ""),
+    ("26CM505E", "Fundamentals of AI & ML", 5, "Python"),
+    ("26CM506A", "UI / UX Design", 5, ""),
+    ("26CM507L", "Android Programming Lab", 5, "Java"),
+    ("26CM508L", "AI using Python", 5, "Python"),
+    ("26CM509P", "Project Work", 5, ""),
+    # Semester 6
+    ("26CM601I", "Industrial Training", 6, ""),
+)
+
+
+def _seed_c26_subjects(connection: sqlite3.Connection) -> None:
+    """Ensure C-26 DCME subjects exist in the master subjects table (idempotent)."""
+    tables = {
+        row[0]
+        for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        )
+    }
+    if "curriculums" not in tables or "subjects" not in tables:
+        return
+    connection.execute(
+        "INSERT OR IGNORE INTO curriculums (curriculum, start_year) VALUES ('C26', 2026)"
+    )
+    connection.executemany(
+        """
+        INSERT OR IGNORE INTO subjects (
+            curriculum, subject_code, subject_name, semester, course_name, programming_language
+        ) VALUES ('C26', ?, ?, ?, 'Diploma in Computer Engineering (DCME)', ?)
+        """,
+        C26_SUBJECTS,
+    )
 
 
 def _populate_unified_question_bank(connection: sqlite3.Connection) -> None:

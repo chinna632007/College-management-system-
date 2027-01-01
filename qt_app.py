@@ -38,7 +38,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication, QAbstractSpinBox, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame,
-    QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
+    QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
     QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QStackedWidget,
     QTextBrowser,
     QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
@@ -260,8 +260,8 @@ def card(parent: QWidget, title: str | None = None) -> tuple[QFrame, QVBoxLayout
     panel = QFrame(parent)
     panel.setObjectName("Card")
     layout = QVBoxLayout(panel)
-    layout.setContentsMargins(20, 18, 20, 18)
-    layout.setSpacing(10)
+    layout.setContentsMargins(16, 14, 16, 14)
+    layout.setSpacing(8)
     if title:
         heading = QLabel(title)
         heading.setObjectName("CardTitle")
@@ -556,6 +556,39 @@ def make_spinbox() -> QSpinBox:
     spinbox.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.PlusMinus)
     spinbox.setMinimumHeight(38)
     return spinbox
+
+
+def bind_row_context_menu(table: QTableWidget, actions_builder) -> None:
+    """Attach a right-click context menu to rows of a QTableWidget.
+
+    `actions_builder(row)` returns a sequence of tuples:
+    `(label, icon_name, callback)` or `None` for a separator.
+    """
+    table.setContextMenuPolicy(Qt.CustomContextMenu)
+
+    def _show_menu(pos):
+        item = table.itemAt(pos)
+        if item is None:
+            return
+        row = item.row()
+        table.selectRow(row)
+        table.setCurrentCell(row, max(0, item.column()))
+        entries = actions_builder(row)
+        if not entries:
+            return
+        menu = QMenu(table)
+        for entry in entries:
+            if entry is None:
+                menu.addSeparator()
+                continue
+            label, icon_name, callback = entry
+            is_delete = any(k in label.casefold() for k in ("delete", "remove"))
+            color = "#DC2626" if is_delete else "#334969"
+            act = menu.addAction(make_icon(icon_name, color, 16), label) if icon_name else menu.addAction(label)
+            act.triggered.connect(lambda checked=False, cb=callback: cb())
+        menu.exec(table.viewport().mapToGlobal(pos))
+
+    table.customContextMenuRequested.connect(_show_menu)
 
 
 class WorkerSignals(QObject):
@@ -925,13 +958,7 @@ class TimetablePage(QWidget):
         actions.setSpacing(10)
         save = make_button("Add faculty", True, "plus")
         save.clicked.connect(self.add_staff)
-        remove = make_button("Delete selected", icon_name="trash")
-        remove.clicked.connect(self.delete_staff)
-        view_periods_btn = make_button("View allocated periods", icon_name="calendar-check")
-        view_periods_btn.clicked.connect(self._view_selected_faculty_periods)
         actions.addWidget(save)
-        actions.addWidget(remove)
-        actions.addWidget(view_periods_btn)
         actions.addStretch()
         form.addLayout(actions)
         root.addWidget(form_card)
@@ -940,10 +967,13 @@ class TimetablePage(QWidget):
         hdr = QHBoxLayout()
         title = QLabel("Faculty in database")
         title.setObjectName("CardTitle")
+        hint = QLabel("Right-click a row for options")
+        hint.setObjectName("Muted")
         self.staff_count_pill = QLabel("0 faculty")
         self.staff_count_pill.setObjectName("TopbarHint")
         hdr.addWidget(title)
         hdr.addStretch()
+        hdr.addWidget(hint)
         hdr.addWidget(self.staff_count_pill)
         list_box.addLayout(hdr)
 
@@ -960,6 +990,14 @@ class TimetablePage(QWidget):
         header.setSectionResizeMode(3, QHeaderView.Stretch)
         header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         self.staff_table.cellDoubleClicked.connect(lambda row, _col: self._view_faculty_periods(row))
+        bind_row_context_menu(
+            self.staff_table,
+            lambda row: [
+                ("View allocated periods", "calendar-check", lambda r=row: self._view_faculty_periods(r)),
+                None,
+                ("Delete faculty", "trash", self.delete_staff),
+            ],
+        )
         list_box.addWidget(self.staff_table, 1)
         root.addWidget(list_card, 1)
 
@@ -2098,6 +2136,22 @@ class QuestionPaperPage(QWidget):
         )
 
 
+def next_pin_number(pin: str) -> str:
+    """Increment the trailing numeric sequence of a student PIN, preserving padding.
+
+    Examples:
+        '24010-CM-001' -> '24010-CM-002'
+        '26010CS001'   -> '26010CS002'
+    """
+    text = pin.strip()
+    match = re.search(r"(\d+)$", text)
+    if not match:
+        return ""
+    num_str = match.group(1)
+    next_num = str(int(num_str) + 1).zfill(len(num_str))
+    return text[: match.start(1)] + next_num
+
+
 class _StudentMarksDialog(QDialog):
     """Prompt for CO marks, assignment marks, and common EC1/EC2 before adding a student PIN."""
 
@@ -2112,6 +2166,7 @@ class _StudentMarksDialog(QDialog):
         existing_marks: dict[str, float | None] | None = None,
         existing_assignments: dict[str, float | None] | None = None,
         submit_label: str = "Add student",
+        show_save_and_next: bool = False,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Enter marks · {pin}")
@@ -2124,6 +2179,7 @@ class _StudentMarksDialog(QDialog):
         self.parsed_assignments: dict[str, float | None] = {}
         self.parsed_ec1: float | None = None
         self.parsed_ec2: float | None = None
+        self.save_and_next: bool = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 22, 24, 20)
@@ -2157,19 +2213,35 @@ class _StudentMarksDialog(QDialog):
         sec_b_title.setObjectName("DialogSection")
         sec_b.addRow(sec_b_title)
 
+        all_fields: list[QLineEdit] = []
         for q in MID_PAPER_QUESTIONS:
             initial = format_mark((existing_marks or {}).get(q.key))
             field = QLineEdit(initial)
             field.setPlaceholderText(f"0–{format_mark(q.max_marks)}")
-            field.setMaximumWidth(110)
+            field.setAlignment(Qt.AlignCenter)
+            field.setFixedWidth(104)
+            field.textChanged.connect(self._update_live_total)
             self.inputs[q.key] = field
-            lbl = QLabel(f"Q{q.label}  ({format_mark(q.max_marks)}m · {question_cos[q.key]})")
+            all_fields.append(field)
+            lbl = QLabel(f"Q{q.label}  <span style='color:#64748B;font-weight:500;'>({format_mark(q.max_marks)}m · {question_cos[q.key]})</span>")
+            lbl.setTextFormat(Qt.RichText)
             lbl.setObjectName("FieldLabel")
             if q.section == "A":
                 sec_a.addRow(lbl, field)
             else:
                 sec_b.addRow(lbl, field)
+                if q.key in ("6b", "7b"):
+                    sep = QFrame()
+                    sep.setFixedHeight(1)
+                    sep.setStyleSheet("background:#E2E8F0;margin:2px 0;")
+                    sec_b.addRow(sep)
+                elif q.key in ("6a", "7a", "8a"):
+                    or_lbl = QLabel("— OR —")
+                    or_lbl.setAlignment(Qt.AlignCenter)
+                    or_lbl.setStyleSheet("color:#94A3B8;font-size:7pt;font-weight:700;letter-spacing:1px;")
+                    sec_b.addRow(or_lbl)
 
+        self._question_cos = dict(question_cos)
         columns.addWidget(sec_a_box, 1)
         columns.addWidget(sec_b_box, 1)
         root.addLayout(columns)
@@ -2190,9 +2262,12 @@ class _StudentMarksDialog(QDialog):
             initial_a = format_mark((existing_assignments or {}).get(a_key))
             field = QLineEdit(initial_a)
             field.setPlaceholderText(f"0–{format_mark(ASSIGNMENT_MAX_MARKS)}")
-            field.setMaximumWidth(110)
+            field.setAlignment(Qt.AlignCenter)
+            field.setFixedWidth(104)
             self.assignment_inputs[a_key] = field
-            lbl = QLabel(f"Assignment {idx}  ({format_mark(ASSIGNMENT_MAX_MARKS)}m)")
+            all_fields.append(field)
+            lbl = QLabel(f"Assignment {idx}  <span style='color:#64748B;font-weight:500;'>({format_mark(ASSIGNMENT_MAX_MARKS)}m)</span>")
+            lbl.setTextFormat(Qt.RichText)
             lbl.setObjectName("FieldLabel")
             assign_form.addRow(lbl, field)
 
@@ -2201,21 +2276,29 @@ class _StudentMarksDialog(QDialog):
         ec_form = QFormLayout(ec_box)
         ec_form.setContentsMargins(14, 12, 14, 12)
         ec_form.setSpacing(8)
-        ec_title = QLabel("Extra curricular (common)")
+        ec_title = QLabel("Extra curricular")
         ec_title.setObjectName("DialogSection")
         ec_form.addRow(ec_title)
         self.ec1_input = QLineEdit(format_mark(existing_ec[0]))
         self.ec1_input.setPlaceholderText(f"0–{format_mark(EC_MAX_MARKS)}")
-        self.ec1_input.setMaximumWidth(110)
+        self.ec1_input.setAlignment(Qt.AlignCenter)
+        self.ec1_input.setFixedWidth(104)
         self.ec2_input = QLineEdit(format_mark(existing_ec[1]))
         self.ec2_input.setPlaceholderText(f"0–{format_mark(EC_MAX_MARKS)}")
-        self.ec2_input.setMaximumWidth(110)
-        ec1_lbl = QLabel(f"EC1  ({format_mark(EC_MAX_MARKS)}m)")
+        self.ec2_input.setAlignment(Qt.AlignCenter)
+        self.ec2_input.setFixedWidth(104)
+        ec1_lbl = QLabel(f"EC1  <span style='color:#64748B;font-weight:500;'>({format_mark(EC_MAX_MARKS)}m)</span>")
+        ec1_lbl.setTextFormat(Qt.RichText)
         ec1_lbl.setObjectName("FieldLabel")
-        ec2_lbl = QLabel(f"EC2  ({format_mark(EC_MAX_MARKS)}m)")
+        ec2_lbl = QLabel(f"EC2  <span style='color:#64748B;font-weight:500;'>({format_mark(EC_MAX_MARKS)}m)</span>")
+        ec2_lbl.setTextFormat(Qt.RichText)
         ec2_lbl.setObjectName("FieldLabel")
         ec_form.addRow(ec1_lbl, self.ec1_input)
         ec_form.addRow(ec2_lbl, self.ec2_input)
+        all_fields.extend((self.ec1_input, self.ec2_input))
+        for idx, cur_field in enumerate(all_fields[:-1]):
+            nxt_field = all_fields[idx + 1]
+            cur_field.returnPressed.connect(nxt_field.setFocus)
 
         extra_columns.addWidget(assign_box, 1)
         extra_columns.addWidget(ec_box, 1)
@@ -2223,24 +2306,64 @@ class _StudentMarksDialog(QDialog):
 
         actions = QHBoxLayout()
         actions.setSpacing(10)
+        self.total_preview = QLabel("Total: 0 / 40")
+        self.total_preview.setStyleSheet(
+            "color:#1E3A5F;background:#EBF2FA;border:1px solid #C5D7EE;"
+            "border-radius:10px;padding:6px 14px;font-size:9pt;font-weight:700;"
+        )
         cancel_btn = make_button("Cancel")
         cancel_btn.setAutoDefault(False)
         cancel_btn.setDefault(False)
         cancel_btn.clicked.connect(self.reject)
-        save_btn = make_button(submit_label, True, "check")
-        save_btn.setDefault(True)
-        save_btn.setAutoDefault(True)
-        save_btn.clicked.connect(self._submit)
+        actions.addWidget(self.total_preview)
         actions.addStretch()
         actions.addWidget(cancel_btn)
+        if show_save_and_next:
+            next_btn = make_button("Next PIN", False, "arrow-right")
+            next_btn.setAutoDefault(False)
+            next_btn.setDefault(False)
+            next_btn.setToolTip("Save this student and open marks for the next sequential PIN")
+            next_btn.clicked.connect(lambda: self._submit(and_next=True))
+            actions.addWidget(next_btn)
+        save_btn = make_button(submit_label, True, "check")
+        save_btn.setDefault(False)
+        save_btn.setAutoDefault(False)
+        save_btn.clicked.connect(lambda: self._submit(and_next=False))
         actions.addWidget(save_btn)
         root.addLayout(actions)
+        self._update_live_total()
 
-    def _submit(self) -> None:
+    def _update_live_total(self) -> None:
+        if not hasattr(self, "total_preview"):
+            return
+        draft: dict[str, float | None] = {}
+        for q in MID_PAPER_QUESTIONS:
+            raw = self.inputs[q.key].text().strip()
+            if not raw:
+                draft[q.key] = None
+                continue
+            try:
+                val = parse_mark(raw, q.max_marks)
+                draft[q.key] = val
+            except ValueError:
+                draft[q.key] = None
+        total, _ = compute_student_totals(self._question_cos, draft)
+        self.total_preview.setText(f"Total: {format_mark(total) or '0'} / 40")
+
+    def _submit(self, and_next: bool = False) -> None:
         collected: dict[str, float | None] = {}
         for q in MID_PAPER_QUESTIONS:
+            raw = self.inputs[q.key].text().strip()
+            if not raw:
+                QMessageBox.warning(
+                    self,
+                    "Missing marks",
+                    f"Question {q.label}: Please enter marks for every question before saving.",
+                )
+                self.inputs[q.key].setFocus()
+                return
             try:
-                collected[q.key] = parse_mark(self.inputs[q.key].text(), q.max_marks)
+                collected[q.key] = parse_mark(raw, q.max_marks)
             except ValueError as exc:
                 QMessageBox.warning(
                     self,
@@ -2253,9 +2376,18 @@ class _StudentMarksDialog(QDialog):
         collected_assignments: dict[str, float | None] = {}
         for idx in range(1, self.assignment_count + 1):
             a_key = f"A{idx}"
+            raw_a = self.assignment_inputs[a_key].text().strip()
+            if not raw_a:
+                QMessageBox.warning(
+                    self,
+                    "Missing marks",
+                    f"Assignment {idx}: Please enter marks before saving.",
+                )
+                self.assignment_inputs[a_key].setFocus()
+                return
             try:
                 collected_assignments[a_key] = parse_mark(
-                    self.assignment_inputs[a_key].text(),
+                    raw_a,
                     ASSIGNMENT_MAX_MARKS,
                 )
             except ValueError as exc:
@@ -2267,14 +2399,25 @@ class _StudentMarksDialog(QDialog):
                 self.assignment_inputs[a_key].setFocus()
                 return
 
+        raw_ec1 = self.ec1_input.text().strip()
+        if not raw_ec1:
+            QMessageBox.warning(self, "Missing marks", "EC1: Please enter marks before saving.")
+            self.ec1_input.setFocus()
+            return
         try:
-            ec1 = parse_mark(self.ec1_input.text(), EC_MAX_MARKS)
+            ec1 = parse_mark(raw_ec1, EC_MAX_MARKS)
         except ValueError as exc:
             QMessageBox.warning(self, "Invalid marks", f"EC1: {exc}")
             self.ec1_input.setFocus()
             return
+
+        raw_ec2 = self.ec2_input.text().strip()
+        if not raw_ec2:
+            QMessageBox.warning(self, "Missing marks", "EC2: Please enter marks before saving.")
+            self.ec2_input.setFocus()
+            return
         try:
-            ec2 = parse_mark(self.ec2_input.text(), EC_MAX_MARKS)
+            ec2 = parse_mark(raw_ec2, EC_MAX_MARKS)
         except ValueError as exc:
             QMessageBox.warning(self, "Invalid marks", f"EC2: {exc}")
             self.ec2_input.setFocus()
@@ -2284,6 +2427,7 @@ class _StudentMarksDialog(QDialog):
         self.parsed_assignments = collected_assignments
         self.parsed_ec1 = ec1
         self.parsed_ec2 = ec2
+        self.save_and_next = and_next
         self.accept()
 
 
@@ -2341,14 +2485,25 @@ class _COFormatDialog(QDialog):
             combo.addItems(options)
             current = question_cos.get(q.key, options[0])
             combo.setCurrentText(current if current in options else options[0])
-            combo.setMinimumWidth(110)
+            combo.setMinimumWidth(116)
             self.selectors[q.key] = combo
-            lbl = QLabel(f"Q{q.label}  ({format_mark(q.max_marks)}m)")
+            lbl = QLabel(f"Q{q.label}  <span style='color:#64748B;font-weight:500;'>({format_mark(q.max_marks)}m)</span>")
+            lbl.setTextFormat(Qt.RichText)
             lbl.setObjectName("FieldLabel")
             if q.section == "A":
                 sec_a.addRow(lbl, combo)
             else:
                 sec_b.addRow(lbl, combo)
+                if q.key in ("6b", "7b"):
+                    sep = QFrame()
+                    sep.setFixedHeight(1)
+                    sep.setStyleSheet("background:#E2E8F0;margin:2px 0;")
+                    sec_b.addRow(sep)
+                elif q.key in ("6a", "7a", "8a"):
+                    or_lbl = QLabel("— OR —")
+                    or_lbl.setAlignment(Qt.AlignCenter)
+                    or_lbl.setStyleSheet("color:#94A3B8;font-size:7pt;font-weight:700;letter-spacing:1px;")
+                    sec_b.addRow(or_lbl)
 
         columns.addWidget(sec_a_box, 1)
         columns.addWidget(sec_b_box, 1)
@@ -2412,8 +2567,8 @@ class COMarksEntryPage(QWidget):
     def _build_list_view(self) -> QWidget:
         view = QWidget()
         root = QVBoxLayout(view)
-        root.setContentsMargins(32, 24, 32, 24)
-        root.setSpacing(14)
+        root.setContentsMargins(20, 16, 20, 18)
+        root.setSpacing(10)
 
         header_row = QHBoxLayout()
         header_row.addWidget(
@@ -2455,20 +2610,19 @@ class COMarksEntryPage(QWidget):
             stats_row.addWidget(stat_card, 1)
         root.addLayout(stats_row)
 
-        rec_card, rec_box = card(view, "Recorded mid papers")
-        bar = QHBoxLayout()
-        bar.setSpacing(10)
-        self.open_exam_btn = make_button("Open selected", icon_name="arrow-right")
-        self.open_exam_btn.clicked.connect(self._open_selected_recorded_exam)
-        self.delete_exam_btn = make_button("Delete selected", icon_name="trash")
-        self.delete_exam_btn.clicked.connect(self.delete_selected_exam)
+        rec_card, rec_box = card(view)
+        rec_hdr = QHBoxLayout()
+        rec_title = QLabel("Recorded mid papers")
+        rec_title.setObjectName("CardTitle")
         self.recorded_count_label = QLabel("0 recorded paper(s)")
         self.recorded_count_label.setObjectName("TopbarHint")
-        bar.addWidget(self.open_exam_btn)
-        bar.addWidget(self.delete_exam_btn)
-        bar.addStretch()
-        bar.addWidget(self.recorded_count_label, 0, Qt.AlignVCenter)
-        rec_box.addLayout(bar)
+        dbl_hint = QLabel("Double-click to open · Right-click for options")
+        dbl_hint.setObjectName("Muted")
+        rec_hdr.addWidget(rec_title)
+        rec_hdr.addStretch()
+        rec_hdr.addWidget(dbl_hint, 0, Qt.AlignVCenter)
+        rec_hdr.addWidget(self.recorded_count_label, 0, Qt.AlignVCenter)
+        rec_box.addLayout(rec_hdr)
 
         self.empty_recorded_hint = QLabel(
             "No mid papers recorded yet. Click 'Add CO Entry' above to configure a CO format and start entering marks."
@@ -2479,7 +2633,7 @@ class COMarksEntryPage(QWidget):
 
         self.recorded_table = QTableWidget(0, 6)
         self.recorded_table.setHorizontalHeaderLabels(
-            ["Academic year", "Semester", "Shift", "Subject", "Mid exam", "Students"]
+            ["Curriculum", "Semester", "Shift", "Subject", "Mid exam", "Students"]
         )
         self.recorded_table.verticalHeader().hide()
         self.recorded_table.verticalHeader().setDefaultSectionSize(42)
@@ -2499,6 +2653,14 @@ class COMarksEntryPage(QWidget):
         self.recorded_table.cellDoubleClicked.connect(
             lambda row, _col: self.open_recorded_exam(row)
         )
+        bind_row_context_menu(
+            self.recorded_table,
+            lambda row: [
+                ("Open paper", "arrow-right", lambda r=row: self.open_recorded_exam(r)),
+                None,
+                ("Delete paper", "trash", self.delete_selected_exam),
+            ],
+        )
         rec_box.addWidget(self.recorded_table, 1)
         root.addWidget(rec_card, 1)
         return view
@@ -2506,31 +2668,47 @@ class COMarksEntryPage(QWidget):
     def _build_entry_view(self) -> QWidget:
         view = QWidget()
         root = QVBoxLayout(view)
-        root.setContentsMargins(32, 24, 32, 24)
-        root.setSpacing(14)
+        root.setContentsMargins(18, 12, 18, 14)
+        root.setSpacing(10)
 
+        # Compact single-row header: Back + Title + Status + CO Format + Export CSV
         header_row = QHBoxLayout()
-        header_row.addWidget(
-            heading(
-                "CO Marks Entry",
-                "Select exam details, configure the question CO format, and record marks, assignments, and common EC1/EC2 per PIN.",
-            ),
-            1,
-        )
-        self.back_btn = make_button("Back to recorded papers")
+        header_row.setSpacing(10)
+        self.back_btn = make_button("← Recorded")
+        self.back_btn.setToolTip("Back to recorded papers")
         self.back_btn.clicked.connect(self.show_recorded_list)
-        header_row.addWidget(self.back_btn, 0, Qt.AlignTop)
+        title_lbl = QLabel("CO Marks Entry")
+        title_lbl.setObjectName("PageTitle")
+        self.exam_status = QLabel("Ready")
+        self.exam_status.setObjectName("TopbarHint")
+        self.co_status_pill = QLabel("REQUIRED")
+        self.co_status_pill.setObjectName("CoPillWarn")
+        self.edit_co_btn = make_button("Set CO format", True, "target")
+        self.edit_co_btn.clicked.connect(self.edit_co_format)
+        self.export_csv_btn = make_button("Export CSV", icon_name="export")
+        self.export_csv_btn.clicked.connect(self.export_csv)
+
+        header_row.addWidget(self.back_btn)
+        header_row.addWidget(title_lbl)
+        header_row.addWidget(self.exam_status, 0, Qt.AlignVCenter)
+        header_row.addStretch()
+        header_row.addWidget(self.co_status_pill, 0, Qt.AlignVCenter)
+        header_row.addWidget(self.edit_co_btn)
+        header_row.addWidget(self.export_csv_btn)
         root.addLayout(header_row)
 
-        ctx_card, ctx_box = card(view, "1. Exam selection")
+        # Unified exam context & CO format card
+        ctx_card, ctx_box = card(view)
+        ctx_box.setContentsMargins(14, 12, 14, 12)
+        ctx_box.setSpacing(8)
         ctx_grid = QGridLayout()
-        ctx_grid.setHorizontalSpacing(12)
-        ctx_grid.setVerticalSpacing(6)
+        ctx_grid.setHorizontalSpacing(10)
+        ctx_grid.setVerticalSpacing(4)
 
         self.year = SymbolComboBox()
-        self.year.setEditable(True)
-        self.year.addItems(["2024-25", "2025-26", "2026-27", "2027-28"])
-        self.year.setCurrentText("2026-27")
+        self.year.addItems(["C-23", "C-26"])
+        self.year.setCurrentText("C-23")
+        self.curriculum = self.year
 
         self.semester = SymbolComboBox()
         for sem in sorted({s.semester for s in self.subject_catalog}):
@@ -2544,7 +2722,7 @@ class COMarksEntryPage(QWidget):
         self.mid_exam = SymbolComboBox()
 
         for col, (label, widget) in enumerate((
-            ("Academic year", self.year),
+            ("Curriculum", self.year),
             ("Semester", self.semester),
             ("Shift", self.shift),
             ("Subject", self.subject),
@@ -2557,84 +2735,56 @@ class COMarksEntryPage(QWidget):
         ctx_grid.setColumnStretch(0, 1)
         ctx_grid.setColumnStretch(1, 1)
         ctx_grid.setColumnStretch(2, 1)
-        ctx_grid.setColumnStretch(3, 2)
+        ctx_grid.setColumnStretch(3, 3)
         ctx_grid.setColumnStretch(4, 1)
         ctx_box.addLayout(ctx_grid)
 
         hint_row = QHBoxLayout()
-        hint_row.setSpacing(10)
+        hint_row.setSpacing(8)
         self.syllabus_hint = QLabel("")
-        self.syllabus_hint.setObjectName("MetricLine")
+        self.syllabus_hint.setObjectName("Muted")
         self.syllabus_hint.setWordWrap(True)
         self.assign_badge = QLabel("3 ASSIGNMENTS · 5M EACH")
-        self.assign_badge.setObjectName("TopbarHint")
+        self.assign_badge.setObjectName("StatusPill")
         hint_row.addWidget(self.syllabus_hint, 1)
         hint_row.addWidget(self.assign_badge)
         ctx_box.addLayout(hint_row)
-        root.addWidget(ctx_card)
-
-        co_card, co_box = card(view)
-        co_hdr = QHBoxLayout()
-        co_title = QLabel("2. Question CO format (40-mark mid paper)")
-        co_title.setObjectName("CardTitle")
-        self.co_status_pill = QLabel("REQUIRED")
-        self.co_status_pill.setObjectName("CoPillWarn")
-        self.edit_co_btn = make_button("Set CO format", True, "target")
-        self.edit_co_btn.clicked.connect(self.edit_co_format)
-        co_hdr.addWidget(co_title)
-        co_hdr.addSpacing(8)
-        co_hdr.addWidget(self.co_status_pill)
-        co_hdr.addStretch()
-        co_hdr.addWidget(self.edit_co_btn)
-        co_box.addLayout(co_hdr)
 
         self.co_summary = QLabel("")
         self.co_summary.setObjectName("WarnBanner")
         self.co_summary.setWordWrap(True)
-        co_box.addWidget(self.co_summary)
-        root.addWidget(co_card)
+        ctx_box.addWidget(self.co_summary)
+        root.addWidget(ctx_card)
 
+        # Full-height student marks workspace
         marks_card, marks_box = card(view)
-        marks_hdr = QHBoxLayout()
-        marks_title = QLabel("3. Student marks by PIN")
-        marks_title.setObjectName("CardTitle")
-        self.exam_status = QLabel("Ready")
-        self.exam_status.setObjectName("TopbarHint")
-        legend_total = QLabel("Total / 40")
-        legend_total.setStyleSheet("color:#2C5686;background:#eef0f3;border:1px solid #cfd6e1;border-radius:5px;padding:2px 7px;font-size:7.5pt;font-weight:700;")
-        legend_assign = QLabel("Assignments / 5")
-        legend_assign.setStyleSheet("color:#475569;background:#f2f6fb;border:1px solid #c7d5eb;border-radius:5px;padding:2px 7px;font-size:7.5pt;font-weight:700;")
-        legend_ec = QLabel("EC1–EC2 (common)")
-        legend_ec.setStyleSheet("color:#854D0E;background:#FEFCE8;border:1px solid #FDE68A;border-radius:5px;padding:2px 7px;font-size:7.5pt;font-weight:700;")
-        marks_hdr.addWidget(marks_title)
-        marks_hdr.addSpacing(8)
-        marks_hdr.addWidget(self.exam_status)
-        marks_hdr.addStretch()
-        marks_hdr.addWidget(legend_total)
-        marks_hdr.addWidget(legend_assign)
-        marks_hdr.addWidget(legend_ec)
-        marks_box.addLayout(marks_hdr)
+        marks_box.setContentsMargins(14, 12, 14, 12)
+        marks_box.setSpacing(8)
 
         bar = QHBoxLayout()
-        bar.setSpacing(10)
-        self.pin_input = QLineEdit()
-        self.pin_input.setPlaceholderText("PIN (e.g. 23001-CM-001)")
-        self.pin_input.setMaximumWidth(210)
-        self.pin_input.returnPressed.connect(self.add_student)
+        bar.setSpacing(8)
         self.add_student_btn = make_button("Add student", False, "plus")
         self.add_student_btn.clicked.connect(self.add_student)
-        self.edit_student_btn = make_button("Edit selected", icon_name="document")
-        self.edit_student_btn.clicked.connect(self.edit_selected_student)
-        self.delete_student_btn = make_button("Delete selected", icon_name="trash")
-        self.delete_student_btn.clicked.connect(self.delete_selected_student)
-        self.export_csv_btn = make_button("Export CSV", icon_name="export")
-        self.export_csv_btn.clicked.connect(self.export_csv)
-        bar.addWidget(self.pin_input)
+        self.next_pin_btn = make_button("Next PIN", False, "arrow-right")
+        self.next_pin_btn.setVisible(False)
+        self.next_pin_btn.clicked.connect(self.add_next_pin)
+
+        legend_total = QLabel("Total / 40")
+        legend_total.setStyleSheet("color:#1E40AF;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:2px 8px;font-size:7.3pt;font-weight:700;")
+        legend_assign = QLabel("A / 5")
+        legend_assign.setStyleSheet("color:#0F766E;background:#F0FDFA;border:1px solid #99F6E4;border-radius:8px;padding:2px 8px;font-size:7.3pt;font-weight:700;")
+        legend_ec = QLabel("EC1–EC2")
+        legend_ec.setStyleSheet("color:#92400E;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;padding:2px 8px;font-size:7.3pt;font-weight:700;")
+        row_hint = QLabel("Right-click row for options")
+        row_hint.setObjectName("Muted")
+
         bar.addWidget(self.add_student_btn)
-        bar.addWidget(self.edit_student_btn)
-        bar.addWidget(self.delete_student_btn)
+        bar.addWidget(self.next_pin_btn)
         bar.addStretch()
-        bar.addWidget(self.export_csv_btn)
+        bar.addWidget(row_hint, 0, Qt.AlignVCenter)
+        bar.addWidget(legend_total, 0, Qt.AlignVCenter)
+        bar.addWidget(legend_assign, 0, Qt.AlignVCenter)
+        bar.addWidget(legend_ec, 0, Qt.AlignVCenter)
         marks_box.addLayout(bar)
 
         self.marks_table = QTableWidget(0, self._TOTAL_COL + 1)
@@ -2646,11 +2796,19 @@ class COMarksEntryPage(QWidget):
         self.marks_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.marks_table.setMinimumHeight(230)
         self.marks_table.cellChanged.connect(self._on_cell_changed)
+        bind_row_context_menu(
+            self.marks_table,
+            lambda _row: [
+                ("Edit marks", "document", self.edit_selected_student),
+                None,
+                ("Delete student", "trash", self.delete_selected_student),
+            ],
+        )
         marks_box.addWidget(self.marks_table, 1)
         root.addWidget(marks_card, 1)
 
         self.semester.currentIndexChanged.connect(self._semester_changed)
-        self.year.currentTextChanged.connect(self._load_exam_data)
+        self.year.currentTextChanged.connect(self._curriculum_changed)
         self.shift.currentIndexChanged.connect(self._load_exam_data)
         self.subject.currentIndexChanged.connect(self._subject_changed)
         self.mid_exam.currentIndexChanged.connect(self._load_exam_data)
@@ -2724,7 +2882,13 @@ class COMarksEntryPage(QWidget):
             self.semester.setCurrentIndex(sem_idx)
         self.semester.blockSignals(False)
 
-        subjects = [s for s in self.subject_catalog if s.semester == rec.semester]
+        curr_code = self._curriculum_code(rec.academic_year)
+        subjects = [
+            s for s in self.subject_catalog
+            if s.semester == rec.semester and s.curriculum == curr_code
+        ]
+        if not subjects:
+            subjects = [s for s in self.subject_catalog if s.semester == rec.semester]
         self.subject.blockSignals(True)
         self.subject.clear()
         for subj in subjects:
@@ -2776,9 +2940,35 @@ class COMarksEntryPage(QWidget):
             return None
         return (year, int(sem), shift, str(subj), mid)
 
+    @staticmethod
+    def _curriculum_code(label: str) -> str:
+        cleaned = label.strip().upper().replace("-", "")
+        return cleaned if cleaned in ("C20", "C23", "C26") else "C23"
+
+    def _curriculum_changed(self, *_args):
+        curr_code = self._curriculum_code(self.year.currentText())
+        sems = sorted({s.semester for s in self.subject_catalog if s.curriculum == curr_code})
+        if not sems:
+            sems = sorted({s.semester for s in self.subject_catalog})
+        prev_sem = self.semester.currentData()
+        self.semester.blockSignals(True)
+        self.semester.clear()
+        for sem in sems:
+            self.semester.addItem(_semester_label(sem), sem)
+        if not (prev_sem is not None and _restore_combo_data(self.semester, prev_sem)):
+            self.semester.setCurrentIndex(0)
+        self.semester.blockSignals(False)
+        self._semester_changed()
+
     def _semester_changed(self, *_args):
         sem = self.semester.currentData()
-        subjects = [s for s in self.subject_catalog if s.semester == sem]
+        curr_code = self._curriculum_code(self.year.currentText())
+        subjects = [
+            s for s in self.subject_catalog
+            if s.semester == sem and s.curriculum == curr_code
+        ]
+        if not subjects:
+            subjects = [s for s in self.subject_catalog if s.semester == sem]
         prev_subj = self.subject.currentData()
         self.subject.blockSignals(True)
         self.subject.clear()
@@ -2835,19 +3025,29 @@ class COMarksEntryPage(QWidget):
         self.co_status_pill.style().unpolish(self.co_status_pill)
         self.co_status_pill.style().polish(self.co_status_pill)
         self.co_summary.setObjectName("MetricLine")
+        self.co_summary.setTextFormat(Qt.RichText)
         self.co_summary.style().unpolish(self.co_summary)
         self.co_summary.style().polish(self.co_summary)
-        sec_a = "  ·  ".join(
-            f"{q.label}: {self._question_cos[q.key]}"
-            for q in MID_PAPER_QUESTIONS
-            if q.section == "A"
+
+        def _chips(section: str) -> str:
+            parts = []
+            for q in MID_PAPER_QUESTIONS:
+                if q.section != section:
+                    continue
+                co = html.escape(self._question_cos[q.key])
+                parts.append(
+                    f'<span style="color:#475569;font-weight:600;">{html.escape(q.label)}</span>'
+                    f'&nbsp;<span style="color:#1E40AF;font-weight:700;">{co}</span>'
+                )
+            return "&nbsp;&nbsp;&nbsp;·&nbsp;&nbsp;&nbsp;".join(parts)
+
+        self.co_summary.setText(
+            f'<table cellspacing="0" cellpadding="2">'
+            f'<tr><td style="color:#334969;font-weight:700;font-size:7.6pt;padding-right:10px;">SECTION A</td><td>{_chips("A")}</td></tr>'
+            f'<tr><td style="color:#334969;font-weight:700;font-size:7.6pt;padding-right:10px;">SECTION B</td><td>{_chips("B")}</td></tr>'
+            f'</table>'
         )
-        sec_b = "  ·  ".join(
-            f"{q.label}: {self._question_cos[q.key]}"
-            for q in MID_PAPER_QUESTIONS
-            if q.section == "B"
-        )
-        self.co_summary.setText(f"Section A — {sec_a}\nSection B — {sec_b}")
+        self.co_summary.setMinimumHeight(46)
         self.edit_co_btn.setText("Edit CO format")
         self._set_button_primary(self.edit_co_btn, False, "target")
         self._set_button_primary(self.add_student_btn, True, "plus")
@@ -2917,7 +3117,7 @@ class COMarksEntryPage(QWidget):
     def edit_co_format(self) -> None:
         key = self._exam_key()
         if not key:
-            QMessageBox.information(self, "CO Marks Entry", "Select year, semester, shift, subject, and mid exam first.")
+            QMessageBox.information(self, "CO Marks Entry", "Select curriculum, semester, shift, subject, and mid exam first.")
             return
         year, sem, _shift, subj, mid = key
         subtitle = f"{subj}  ·  {_semester_label(sem)}  ·  {mid}  ·  {year}  (shared across shifts)"
@@ -2944,8 +3144,8 @@ class COMarksEntryPage(QWidget):
         self.marks_table.setHorizontalHeaderLabels(headers)
 
         header = self.marks_table.horizontalHeader()
-        header.setMinimumHeight(46)
-        header.setMinimumSectionSize(44)
+        header.setMinimumHeight(42)
+        header.setMinimumSectionSize(36)
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         for col in range(1, len(headers)):
             header.setSectionResizeMode(col, QHeaderView.Stretch)
@@ -2954,6 +3154,30 @@ class COMarksEntryPage(QWidget):
             row = self.marks_table.rowCount()
             self.marks_table.insertRow(row)
             self._populate_row(row, student, q_cos)
+        self._update_next_pin_button()
+
+    def _compute_next_pin(self) -> str:
+        if not self._students:
+            return ""
+        base_pin = self._students[-1].pin
+        existing = {s.pin.casefold() for s in self._students}
+        candidate = next_pin_number(base_pin)
+        guard = 0
+        while candidate and candidate.casefold() in existing and guard < 1000:
+            candidate = next_pin_number(candidate)
+            guard += 1
+        return candidate
+
+    def _update_next_pin_button(self) -> None:
+        if not hasattr(self, "next_pin_btn"):
+            return
+        nxt = self._compute_next_pin()
+        show = bool(nxt and self._co_format_set)
+        self.next_pin_btn.setVisible(show)
+        self.next_pin_btn.setEnabled(show)
+        if nxt:
+            self.next_pin_btn.setText(f"Next: {nxt}")
+            self.next_pin_btn.setToolTip(f"Add marks for {nxt}")
 
     def _populate_row(
         self,
@@ -2978,8 +3202,8 @@ class COMarksEntryPage(QWidget):
         self._update_row_totals(row, student, q_cos)
 
         assign_col = self._assign_start_col()
-        assign_bg = QColor("#f2f6fb")
-        assign_fg = QColor("#475569")
+        assign_bg = QColor("#F0FDFA")
+        assign_fg = QColor("#0F766E")
         for idx in range(self._assignment_count):
             a_key = f"A{idx + 1}"
             item = QTableWidgetItem(format_mark(student.assignments.get(a_key)))
@@ -2989,8 +3213,8 @@ class COMarksEntryPage(QWidget):
             self.marks_table.setItem(row, assign_col + idx, item)
 
         ec_col = self._ec_start_col()
-        ec_bg = QColor("#FEFCE8")
-        ec_fg = QColor("#854D0E")
+        ec_bg = QColor("#FFFBEB")
+        ec_fg = QColor("#92400E")
         for idx, ec_val in enumerate((student.ec1, student.ec2)):
             item = QTableWidgetItem(format_mark(ec_val))
             item.setTextAlignment(Qt.AlignCenter)
@@ -3008,8 +3232,8 @@ class COMarksEntryPage(QWidget):
         total_item = QTableWidgetItem(format_mark(total))
         total_item.setTextAlignment(Qt.AlignCenter)
         total_item.setFlags(total_item.flags() & ~Qt.ItemIsEditable)
-        total_item.setBackground(QColor("#eef0f3"))
-        total_item.setForeground(QColor("#2C5686"))
+        total_item.setBackground(QColor("#EFF6FF"))
+        total_item.setForeground(QColor("#1E40AF"))
         font = total_item.font()
         font.setBold(True)
         total_item.setFont(font)
@@ -3128,8 +3352,11 @@ class COMarksEntryPage(QWidget):
                 item.setText(format_mark(parsed))
             finally:
                 self._loading = False
-            self.store.upsert_student_ec(updated.pin, new_ec1, new_ec2)
-            self.exam_status.setText(f"Saved common {ec_label} for {updated.pin}")
+            self.store.upsert_student_marks(
+                *key, updated.pin, updated.marks, updated.assignments,
+                ec1=new_ec1, ec2=new_ec2, update_ec=True,
+            )
+            self.exam_status.setText(f"Saved {ec_label} for {updated.pin}")
 
     def _prompt_student_marks(
         self,
@@ -3143,7 +3370,7 @@ class COMarksEntryPage(QWidget):
         existing_ec = (
             (existing_student.ec1, existing_student.ec2)
             if existing_student is not None
-            else self.store.get_student_ec(pin)
+            else (None, None)
         )
         dialog = _StudentMarksDialog(
             pin,
@@ -3155,9 +3382,11 @@ class COMarksEntryPage(QWidget):
             existing_marks=existing_student.marks if existing_student else None,
             existing_assignments=existing_student.assignments if existing_student else None,
             submit_label="Save marks" if existing_student else "Add student",
+            show_save_and_next=False,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return None
+        self._last_save_and_next = bool(dialog.save_and_next)
         return (
             dialog.parsed_marks,
             dialog.parsed_assignments,
@@ -3165,10 +3394,17 @@ class COMarksEntryPage(QWidget):
             dialog.parsed_ec2,
         )
 
+    def add_next_pin(self) -> None:
+        nxt = self._compute_next_pin()
+        if not nxt:
+            self.add_student()
+            return
+        self._add_student_with_pin(nxt)
+
     def add_student(self):
         key = self._exam_key()
         if not key:
-            QMessageBox.information(self, "CO Marks Entry", "Select year, semester, shift, subject, and mid exam first.")
+            QMessageBox.information(self, "CO Marks Entry", "Select curriculum, semester, shift, subject, and mid exam first.")
             return
         if not self._co_format_set:
             QMessageBox.warning(
@@ -3177,38 +3413,58 @@ class COMarksEntryPage(QWidget):
                 "Please set and save the CO format for this mid paper before adding student marks.",
             )
             return
-        pin = self.pin_input.text().strip()
+        raw_pin, ok = QInputDialog.getText(
+            self,
+            "Add student",
+            "Enter PIN:",
+        )
+        if not ok:
+            return
+        pin = raw_pin.strip()
         if not pin:
             QMessageBox.warning(self, "Student PIN", "Enter a student PIN number.")
             return
-        existing = next(
-            (s for s in self._students if s.pin.casefold() == pin.casefold()),
-            None,
-        )
-        q_cos = self.current_question_cos()
-        result = self._prompt_student_marks(pin, key, q_cos, existing_student=existing)
-        if result is None:
+        self._add_student_with_pin(pin)
+
+    def _add_student_with_pin(self, pin: str) -> None:
+        key = self._exam_key()
+        if not key or not self._co_format_set:
             return
-        entered_marks, entered_assignments, ec1, ec2 = result
-        target_pin = existing.pin if existing else pin
-        self.store.save_question_cos(*key, q_cos)
-        self.store.upsert_student_marks(
-            *key,
-            target_pin,
-            entered_marks,
-            entered_assignments,
-            ec1=ec1,
-            ec2=ec2,
-            update_ec=True,
-        )
-        self.pin_input.clear()
-        self._load_exam_data()
-        for row, s in enumerate(self._students):
-            if s.pin.casefold() == target_pin.casefold():
-                self.marks_table.setCurrentCell(row, 0)
-                break
-        verb = "Updated" if existing else "Added"
-        self.exam_status.setText(f"{verb} {target_pin} · {len(self._students)} student(s)")
+        current_pin = pin.strip()
+        while current_pin:
+            existing = next(
+                (s for s in self._students if s.pin.casefold() == current_pin.casefold()),
+                None,
+            )
+            q_cos = self.current_question_cos()
+            self._last_save_and_next = False
+            result = self._prompt_student_marks(
+                current_pin, key, q_cos, existing_student=existing
+            )
+            if result is None:
+                return
+            entered_marks, entered_assignments, ec1, ec2 = result
+            target_pin = existing.pin if existing else current_pin
+            self.store.save_question_cos(*key, q_cos)
+            self.store.upsert_student_marks(
+                *key,
+                target_pin,
+                entered_marks,
+                entered_assignments,
+                ec1=ec1,
+                ec2=ec2,
+                update_ec=True,
+            )
+            self._load_exam_data()
+            for row, s in enumerate(self._students):
+                if s.pin.casefold() == target_pin.casefold():
+                    self.marks_table.setCurrentCell(row, 0)
+                    break
+            verb = "Updated" if existing else "Added"
+            self.exam_status.setText(f"{verb} {target_pin} · {len(self._students)} student(s)")
+            if not self._last_save_and_next:
+                return
+            current_pin = self._compute_next_pin()
 
     def edit_selected_student(self):
         row = self.marks_table.currentRow()
@@ -3461,14 +3717,11 @@ class SemesterMarksPage(QWidget):
         self.search_input.setMinimumWidth(160)
         self.export_btn = make_button("Export CSV", icon_name="export")
         self.export_btn.clicked.connect(self.export_csv)
-        self.delete_btn = make_button("Delete selected", icon_name="trash")
-        self.delete_btn.clicked.connect(self.delete_selected)
         bar.addWidget(self.curriculum_filter)
         bar.addWidget(self.sem_filter)
         bar.addWidget(self.type_filter)
         bar.addWidget(self.search_input, 1)
         bar.addWidget(self.export_btn)
-        bar.addWidget(self.delete_btn)
         list_box.addLayout(bar)
 
         self.empty_hint = QLabel(
@@ -3501,6 +3754,14 @@ class SemesterMarksPage(QWidget):
         hdr.setSectionResizeMode(7, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(8, QHeaderView.ResizeToContents)
         self.results_table.cellDoubleClicked.connect(self._open_result_dialog)
+        bind_row_context_menu(
+            self.results_table,
+            lambda row: [
+                ("View marks breakdown", "document", lambda r=row: self._open_result_dialog(r, 0)),
+                None,
+                ("Delete result", "trash", self.delete_selected),
+            ],
+        )
         list_box.addWidget(self.results_table, 1)
         root.addWidget(list_card, 1)
 
@@ -3847,12 +4108,12 @@ class AttendancePage(QWidget):
         add_btn.clicked.connect(self.add_student)
         load_btn = make_button("Load known PINs", icon_name="refresh")
         load_btn.clicked.connect(self.load_known_pins)
-        remove_btn = make_button("Remove selected", icon_name="trash")
-        remove_btn.clicked.connect(self.remove_selected)
         import_btn = make_button("Import Excel / CSV", True, "pdf")
         import_btn.clicked.connect(self.import_sheet)
         export_btn = make_button("Export CSV", icon_name="export")
         export_btn.clicked.connect(self.export_csv)
+        att_hint = QLabel("Right-click a row to remove")
+        att_hint.setObjectName("Muted")
         input_row = QHBoxLayout()
         input_row.setSpacing(8)
         input_row.addWidget(self.pin_input, 1)
@@ -3860,7 +4121,7 @@ class AttendancePage(QWidget):
         input_row.addWidget(add_btn)
         input_row.addWidget(load_btn)
         sheet_box.addLayout(input_row)
-        bar.addWidget(remove_btn)
+        bar.addWidget(att_hint, 0, Qt.AlignVCenter)
         bar.addStretch()
         bar.addWidget(import_btn)
         bar.addWidget(export_btn)
@@ -3890,6 +4151,12 @@ class AttendancePage(QWidget):
         for col in range(2, 7):
             t_hdr.setSectionResizeMode(col, QHeaderView.ResizeToContents)
         self.att_table.cellChanged.connect(self._on_cell_changed)
+        bind_row_context_menu(
+            self.att_table,
+            lambda _row: [
+                ("Remove student", "trash", self.remove_selected),
+            ],
+        )
         sheet_box.addWidget(self.att_table, 1)
         root.addWidget(sheet_card, 1)
 
@@ -4245,10 +4512,10 @@ class CMSWindow(QMainWindow):
 
         sidebar = QFrame()
         sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(252)
+        sidebar.setFixedWidth(216)
         side = QVBoxLayout(sidebar)
-        side.setContentsMargins(16, 20, 16, 18)
-        side.setSpacing(7)
+        side.setContentsMargins(12, 16, 12, 14)
+        side.setSpacing(5)
 
         brand = QHBoxLayout()
         brand.setContentsMargins(4, 2, 4, 20)
@@ -4320,8 +4587,8 @@ class CMSWindow(QMainWindow):
         topbar = QFrame()
         topbar.setObjectName("Topbar")
         top_layout = QHBoxLayout(topbar)
-        top_layout.setContentsMargins(30, 15, 30, 15)
-        top_layout.setSpacing(14)
+        top_layout.setContentsMargins(22, 10, 22, 10)
+        top_layout.setSpacing(12)
 
         page_identity = QVBoxLayout()
         page_identity.setSpacing(2)
@@ -4437,43 +4704,43 @@ def apply_theme(app: QApplication):
     if hasattr(app.styleHints(), "setColorScheme"):
         app.styleHints().setColorScheme(Qt.ColorScheme.Light)
     font_family = _pick_ui_font()
-    app.setFont(QFont(font_family, 10))
+    app.setFont(QFont(font_family, 9))
     app.setStyleSheet(f"""
         * {{ font-family: "{font_family}"; }}
-        QWidget {{ color: #1E293B; font-size: 9.5pt; }}
+        QWidget {{ color: #1E293B; font-size: 8.8pt; }}
         QMainWindow, #AppShell, #MainArea, #PageScrollArea {{
-            background: #F4F6F9;
+            background: #E8ECF2;
         }}
         QScrollArea > QWidget > QWidget, #PageSurface {{
-            background: #F4F6F9;
+            background: #E8ECF2;
         }}
-        QScrollArea {{ border: 0; background: #F4F6F9; }}
-        QScrollArea::viewport {{ background: #F4F6F9; border: 0; }}
+        QScrollArea {{ border: 0; background: #E8ECF2; }}
+        QScrollArea::viewport {{ background: #E8ECF2; border: 0; }}
 
         #Sidebar {{
             background: #1C2431;
             border-right: 1px solid #2A3446;
         }}
         #BrandMark {{
-            color: #FFFFFF;
+            color: #F1F5F9;
             background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #4A6A94, stop:1 #334969);
             border: 1px solid #5A7BA8;
-            border-radius: 10px;
-            font-size: 14pt; font-weight: 700;
-            min-width: 40px; max-width: 40px; min-height: 40px; max-height: 40px;
+            border-radius: 9px;
+            font-size: 12.5pt; font-weight: 700;
+            min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
         }}
-        #BrandName {{ color: #F8FAFC; font-size: 11.5pt; font-weight: 700; letter-spacing: 1.4px; }}
-        #BrandCaption {{ color: #8B9BB2; font-size: 6.5pt; font-weight: 600; letter-spacing: 0.9px; }}
+        #BrandName {{ color: #F1F5F9; font-size: 10.5pt; font-weight: 700; letter-spacing: 1.2px; }}
+        #BrandCaption {{ color: #8B9BB2; font-size: 6pt; font-weight: 600; letter-spacing: 0.8px; }}
         #NavGroupLabel {{
-            color: #64748B; font-size: 6.8pt; font-weight: 700;
-            letter-spacing: 1.1px; padding: 14px 10px 4px;
+            color: #64748B; font-size: 6.4pt; font-weight: 700;
+            letter-spacing: 1px; padding: 10px 8px 3px;
         }}
         QPushButton#NavButton {{
             color: #CBD5E1; background: transparent;
             border: 1px solid transparent;
             border-left: 3px solid transparent;
-            border-radius: 8px; text-align: left; padding: 9px 12px;
-            font-size: 9.2pt; font-weight: 500;
+            border-radius: 7px; text-align: left; padding: 7px 10px;
+            font-size: 8.6pt; font-weight: 500;
         }}
         QPushButton#NavButton:hover {{
             color: #FFFFFF; background: #263144;
@@ -4487,86 +4754,86 @@ def apply_theme(app: QApplication):
         #SidebarRule {{ background: #2A3446; }}
 
         #Topbar {{
-            background: #FFFFFF;
-            border-bottom: 1px solid #E2E8F0;
+            background: #EEF1F5;
+            border-bottom: 1px solid #D3DAE4;
         }}
         #Breadcrumb {{
-            color: #0F172A; font-size: 9pt; font-weight: 700; letter-spacing: 0.8px;
+            color: #0F172A; font-size: 8.4pt; font-weight: 700; letter-spacing: 0.7px;
         }}
-        #TopbarContext {{ color: #64748B; font-size: 8.2pt; }}
+        #TopbarContext {{ color: #526071; font-size: 7.6pt; }}
         #TopbarHint {{
-            color: #334969; background: #F1F5F9; border: 1px solid #E2E8F0;
-            border-radius: 12px; padding: 5px 12px; font-size: 7.8pt; font-weight: 600;
+            color: #334969; background: #E3E8F0; border: 1px solid #CFD6E0;
+            border-radius: 11px; padding: 4px 10px; font-size: 7.4pt; font-weight: 600;
         }}
         #DbStatus {{
             color: #CBD5E1; background: #242E3F; border: 1px solid #334155;
-            border-radius: 10px; padding: 10px 12px; font-size: 8pt; font-weight: 500;
+            border-radius: 8px; padding: 8px 10px; font-size: 7.5pt; font-weight: 500;
         }}
         #DbStatus[connected="true"] {{
             background: #202C3D; border-color: #2E4158;
         }}
 
-        #PageTitle {{ color: #0F172A; font-size: 19pt; font-weight: 700; letter-spacing: -0.3px; }}
-        #PageSubtitle, #Muted {{ color: #64748B; font-size: 9pt; }}
-        #SectionTitle {{ color: #1E293B; font-size: 11.5pt; font-weight: 700; }}
+        #PageTitle {{ color: #0F172A; font-size: 16pt; font-weight: 700; letter-spacing: -0.2px; }}
+        #PageSubtitle, #Muted {{ color: #526071; font-size: 8.2pt; }}
+        #SectionTitle {{ color: #1E293B; font-size: 10.5pt; font-weight: 700; }}
 
         QFrame#DashboardHero {{
             background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
                 stop:0 #1C2431, stop:0.55 #28384E, stop:1 #334969);
             border: 1px solid #3B5273;
-            border-radius: 16px;
+            border-radius: 14px;
         }}
         #DashboardEyebrow {{
-            color: #93B4DC; font-size: 7.2pt; font-weight: 700; letter-spacing: 1.3px;
+            color: #93B4DC; font-size: 6.8pt; font-weight: 700; letter-spacing: 1.2px;
         }}
         #DashboardTitle {{
-            color: #FFFFFF; font-size: 21pt; font-weight: 700; letter-spacing: -0.4px;
+            color: #F8FAFC; font-size: 17.5pt; font-weight: 700; letter-spacing: -0.3px;
         }}
-        #DashboardSubtitle {{ color: #CBD5E1; font-size: 9.5pt; }}
+        #DashboardSubtitle {{ color: #CBD5E1; font-size: 8.8pt; }}
         QPushButton#HeroPrimaryButton {{
-            color: #1E293B; background: #FFFFFF; border: 1px solid #FFFFFF;
-            border-radius: 9px; padding: 9px 18px; font-weight: 600; min-height: 22px;
+            color: #1E293B; background: #EEF2F7; border: 1px solid #E2E8F0;
+            border-radius: 8px; padding: 7px 14px; font-weight: 600; min-height: 18px;
         }}
         QPushButton#HeroPrimaryButton:hover {{
-            color: #0F172A; background: #EFF6FF; border-color: #DBEAFE;
+            color: #0F172A; background: #FFFFFF; border-color: #DBEAFE;
         }}
         QPushButton#HeroSecondaryButton {{
-            color: #F1F5F9; background: rgba(255, 255, 255, 18); border: 1px solid rgba(255, 255, 255, 65);
-            border-radius: 9px; padding: 9px 18px; font-weight: 600; min-height: 22px;
+            color: #E2E8F0; background: rgba(255, 255, 255, 18); border: 1px solid rgba(255, 255, 255, 65);
+            border-radius: 8px; padding: 7px 14px; font-weight: 600; min-height: 18px;
         }}
         QPushButton#HeroSecondaryButton:hover {{
             color: #FFFFFF; background: rgba(255, 255, 255, 34); border-color: rgba(255, 255, 255, 110);
         }}
 
         QFrame#Card, QFrame#ModuleCard {{
-            background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 13px;
+            background: #F1F4F8; border: 1px solid #D3DAE4; border-radius: 12px;
         }}
         QFrame#ModuleCard:hover {{
-            border-color: #94A3B8;
+            border-color: #94A3B8; background: #F4F6FA;
         }}
-        #CardTitle, #ModuleTitle {{ color: #0F172A; font-size: 11pt; font-weight: 700; }}
+        #CardTitle, #ModuleTitle {{ color: #0F172A; font-size: 10pt; font-weight: 700; }}
         #IconBadge {{
-            background: #EFF4FA; border: 1px solid #DCE5F0; border-radius: 10px;
-            min-width: 38px; max-width: 38px; min-height: 38px; max-height: 38px;
+            background: #E4EAF2; border: 1px solid #CFD8E5; border-radius: 9px;
+            min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
         }}
         #MetricLine {{
-            color: #475569; background: #F8FAFC; border: 1px solid #E8EDF4;
-            border-radius: 8px; padding: 7px 10px; font-size: 7.9pt; font-weight: 500;
+            color: #3E4C5E; background: #E8EDF4; border: 1px solid #D5DCE6;
+            border-radius: 7px; padding: 6px 9px; font-size: 7.5pt; font-weight: 500;
         }}
         #StatusPill {{
-            color: #2C5282; background: #EFF4FA; border: 1px solid #D1DFEE;
-            border-radius: 10px; padding: 3px 10px; font-size: 7pt; font-weight: 700;
+            color: #2C5282; background: #E2EAF4; border: 1px solid #C5D4E8;
+            border-radius: 9px; padding: 3px 8px; font-size: 6.7pt; font-weight: 700;
             letter-spacing: 0.4px;
         }}
         #PlannedPill {{
-            color: #92400E; background: #FEF3C7; border: 1px solid #FDE68A;
-            border-radius: 10px; padding: 3px 10px; font-size: 7pt; font-weight: 700;
+            color: #92400E; background: #F7ECCD; border: 1px solid #EBD494;
+            border-radius: 9px; padding: 3px 8px; font-size: 6.7pt; font-weight: 700;
             letter-spacing: 0.4px;
         }}
 
         QPushButton#CardActionButton {{
-            color: #334969; background: #F8FAFC; border: 1px solid #CBD5E1;
-            border-radius: 9px; padding: 8px 14px; font-weight: 600; min-height: 20px;
+            color: #334969; background: #E8EDF3; border: 1px solid #C3CCD9;
+            border-radius: 8px; padding: 6px 12px; font-weight: 600; min-height: 18px;
         }}
         QPushButton#CardActionButton:hover {{
             color: #FFFFFF; background: #334969; border-color: #334969;
@@ -4575,66 +4842,66 @@ def apply_theme(app: QApplication):
             color: #FFFFFF; background: #263854; border-color: #263854;
         }}
 
-        #DialogPanel {{ background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; }}
-        #DialogSection {{ color: #1E293B; background: #F1F5F9; border: 1px solid #E2E8F0; border-radius: 7px; padding: 6px 10px; font-weight: 600; }}
-        #CoPillWarn {{ color: #92400E; background: #FEF3C7; border: 1px solid #FCD34D; border-radius: 10px; padding: 4px 10px; font-size: 7.5pt; font-weight: 700; }}
-        #WarnBanner {{ color: #92400E; background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 9px; padding: 10px 14px; font-size: 8.8pt; font-weight: 500; }}
-        #InfoBanner {{ color: #2C5282; background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 9px; padding: 10px 14px; font-size: 8.8pt; font-weight: 500; }}
-        #EmptyHint {{ color: #64748B; background: #F8FAFC; border: 1px dashed #CBD5E1; border-radius: 9px; padding: 12px 14px; font-size: 8.8pt; }}
-        #FieldLabel {{ color: #475569; font-size: 8.2pt; font-weight: 600; }}
+        #DialogPanel {{ background: #EBEEF3; border: 1px solid #D3DAE4; border-radius: 9px; }}
+        #DialogSection {{ color: #1E293B; background: #E1E6EE; border: 1px solid #CFD6E0; border-radius: 6px; padding: 5px 8px; font-weight: 600; font-size: 8.4pt; }}
+        #CoPillWarn {{ color: #92400E; background: #F9ECC7; border: 1px solid #E6C97B; border-radius: 9px; padding: 3px 8px; font-size: 7pt; font-weight: 700; }}
+        #WarnBanner {{ color: #8A4A0B; background: #F8F0D8; border: 1px solid #E5CF95; border-radius: 8px; padding: 8px 12px; font-size: 8.2pt; font-weight: 500; }}
+        #InfoBanner {{ color: #244775; background: #E1EBF7; border: 1px solid #BBD0EB; border-radius: 8px; padding: 8px 12px; font-size: 8.2pt; font-weight: 500; }}
+        #EmptyHint {{ color: #526071; background: #E9EDF3; border: 1px dashed #BFC8D6; border-radius: 8px; padding: 9px 12px; font-size: 8.2pt; }}
+        #FieldLabel {{ color: #3E4C5E; font-size: 7.8pt; font-weight: 600; }}
 
         QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QPlainTextEdit {{
-            color: #1E293B; background: #FFFFFF; border: 1px solid #CBD5E1;
-            border-radius: 8px; padding: 7px 10px; min-height: 22px;
-            selection-background-color: #DBEAFE; selection-color: #1E3A5F;
+            color: #1E293B; background: #F5F7FA; border: 1px solid #C5CDD9;
+            border-radius: 7px; padding: 5px 8px; min-height: 20px; font-size: 8.4pt;
+            selection-background-color: #CBDDF5; selection-color: #1E3A5F;
         }}
         QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QDateEdit:hover, QPlainTextEdit:hover {{
-            border-color: #94A3B8;
+            border-color: #8C9AB0; background: #F8FAFC;
         }}
         QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus, QPlainTextEdit:focus {{
-            border: 1.5px solid #334969;
+            border: 1.5px solid #334969; background: #F8FAFC;
         }}
         QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QDateEdit:disabled, QPlainTextEdit:disabled {{
-            color: #94A3B8; background: #F1F5F9; border-color: #E2E8F0;
+            color: #8B97A8; background: #E5E9F0; border-color: #D2D9E3;
         }}
         QComboBox::drop-down {{
-            width: 28px; background: #F8FAFC; border-left: 1px solid #E2E8F0;
-            border-top-right-radius: 7px; border-bottom-right-radius: 7px;
+            width: 24px; background: #E8ECF2; border-left: 1px solid #D3DAE4;
+            border-top-right-radius: 6px; border-bottom-right-radius: 6px;
         }}
         QComboBox::down-arrow {{ image: none; width: 0; height: 0; }}
         QComboBox QAbstractItemView {{
-            color: #1E293B; background: #FFFFFF; border: 1px solid #CBD5E1;
-            selection-background-color: #EFF4FA; selection-color: #1E3A5F;
-            padding: 4px; outline: 0;
+            color: #1E293B; background: #F4F6F9; border: 1px solid #BFC8D6;
+            selection-background-color: #DFE7F2; selection-color: #1E3A5F;
+            padding: 3px; outline: 0; font-size: 8.4pt;
         }}
-        QSpinBox, QDoubleSpinBox {{ padding-right: 32px; }}
+        QSpinBox, QDoubleSpinBox {{ padding-right: 28px; }}
         QSpinBox::up-button, QDoubleSpinBox::up-button {{
-            width: 26px; background: #F8FAFC; border-left: 1px solid #E2E8F0;
-            border-bottom: 1px solid #E2E8F0; border-top-right-radius: 7px;
+            width: 24px; background: #E8ECF2; border-left: 1px solid #D3DAE4;
+            border-bottom: 1px solid #D3DAE4; border-top-right-radius: 6px;
         }}
         QSpinBox::down-button, QDoubleSpinBox::down-button {{
-            width: 26px; background: #F8FAFC; border-left: 1px solid #E2E8F0;
-            border-top: 1px solid #E2E8F0; border-bottom-right-radius: 7px;
+            width: 24px; background: #E8ECF2; border-left: 1px solid #D3DAE4;
+            border-top: 1px solid #D3DAE4; border-bottom-right-radius: 6px;
         }}
         QSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {{
-            background: #EFF4FA;
+            background: #DCE3ED;
         }}
 
         QPushButton, QPushButton#ActionButton {{
-            color: #334155; background: #FFFFFF; border: 1px solid #CBD5E1;
-            border-radius: 8px; padding: 8px 14px; font-weight: 600; min-height: 20px;
+            color: #2B394B; background: #F3F5F8; border: 1px solid #C3CCD9;
+            border-radius: 7px; padding: 6px 11px; font-weight: 600; font-size: 8.4pt; min-height: 18px;
         }}
         QPushButton:hover, QPushButton#ActionButton:hover {{
-            color: #1E293B; background: #F1F5F9; border-color: #94A3B8;
+            color: #0F172A; background: #E5EAF1; border-color: #94A3B8;
         }}
         QPushButton:pressed, QPushButton#ActionButton:pressed {{
-            background: #E2E8F0; border-color: #94A3B8;
+            background: #D8DFE9; border-color: #8896AA;
         }}
         QPushButton:focus, QPushButton#ActionButton:focus {{
             border: 1.5px solid #4A6A94;
         }}
         QPushButton[primary="true"], QPushButton#ActionButton[primary="true"] {{
-            color: #FFFFFF; background: #334969; border: 1px solid #334969; font-weight: 600;
+            color: #F8FAFC; background: #334969; border: 1px solid #334969; font-weight: 600;
         }}
         QPushButton[primary="true"]:hover, QPushButton#ActionButton[primary="true"]:hover {{
             color: #FFFFFF; background: #263854; border-color: #263854;
@@ -4643,88 +4910,102 @@ def apply_theme(app: QApplication):
             color: #FFFFFF; background: #1C2A40; border-color: #1C2A40;
         }}
         QPushButton[primary="true"]:disabled, QPushButton#ActionButton[primary="true"]:disabled {{
-            color: #E2E8F0; background: #94A3B8; border-color: #94A3B8;
+            color: #CBD5E1; background: #8A99AD; border-color: #8A99AD;
         }}
         QPushButton:disabled, QPushButton#ActionButton:disabled {{
-            color: #94A3B8; background: #F8FAFC; border-color: #E2E8F0;
+            color: #8B97A8; background: #E8ECF2; border-color: #D2D9E3;
         }}
         QToolButton {{
-            color: #334155; background: #FFFFFF; border: 1px solid #CBD5E1;
-            border-radius: 7px; padding: 5px;
+            color: #2B394B; background: #F3F5F8; border: 1px solid #C3CCD9;
+            border-radius: 6px; padding: 4px;
         }}
-        QToolButton:hover {{ color: #1E293B; background: #F1F5F9; border-color: #94A3B8; }}
+        QToolButton:hover {{ color: #0F172A; background: #E5EAF1; border-color: #94A3B8; }}
 
-        QTabWidget::pane {{ background: transparent; border: 0; margin-top: 8px; }}
+        QTabWidget::pane {{ background: transparent; border: 0; margin-top: 6px; }}
         QTabBar {{
-            background: #ECEFF4; border: 1px solid #DDE3EC;
-            border-radius: 10px; padding: 4px;
+            background: #DFE4EC; border: 1px solid #CBD2DC;
+            border-radius: 9px; padding: 3px;
         }}
         QTabBar::tab {{
-            color: #475569; background: transparent; padding: 10px 16px;
-            margin: 0 3px; border: 1px solid transparent; border-radius: 8px;
-            font-size: 9pt; font-weight: 600; min-width: 110px;
+            color: #3E4C5E; background: transparent; padding: 7px 12px;
+            margin: 0 2px; border: 1px solid transparent; border-radius: 7px;
+            font-size: 8.4pt; font-weight: 600; min-width: 96px;
         }}
-        QTabBar::tab:hover {{ color: #0F172A; background: #FFFFFF; border-color: #DDE3EC; }}
+        QTabBar::tab:hover {{ color: #0F172A; background: #EEF1F6; border-color: #D0D7E2; }}
         QTabBar::tab:selected {{
-            color: #FFFFFF; background: #334969; border: 1px solid #263854; font-weight: 600;
+            color: #F8FAFC; background: #334969; border: 1px solid #263854; font-weight: 600;
         }}
         QTabBar#AdmissionsTabs {{
-            background: #ECEFF4; border: 1px solid #DDE3EC;
-            border-radius: 10px; padding: 3px;
+            background: #DFE4EC; border: 1px solid #CBD2DC;
+            border-radius: 9px; padding: 3px;
         }}
         QTabBar#AdmissionsTabs::tab {{
-            min-width: 0px; padding: 8px 13px; margin: 0 2px;
-            font-size: 8.6pt; font-weight: 600; border-radius: 7px;
+            min-width: 0px; padding: 6px 10px; margin: 0 2px;
+            font-size: 8pt; font-weight: 600; border-radius: 6px;
         }}
-        QTabBar::scroller {{ width: 28px; }}
+        QTabBar::scroller {{ width: 26px; }}
         QTabBar QToolButton {{
-            background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 6px; padding: 2px;
+            background: #F1F4F8; border: 1px solid #C3CCD9; border-radius: 5px; padding: 2px;
         }}
 
         QTableWidget, QTableWidget#AddedTopics, QTableWidget#MarksTable {{
-            color: #1E293B; background: #FFFFFF; alternate-background-color: #F8FAFC;
-            border: 1px solid #E2E8F0; border-radius: 8px; gridline-color: #EEF2F6;
-            selection-background-color: #E6EEF8; selection-color: #0F172A; outline: 0;
+            color: #1E293B; background: #F5F7FA; alternate-background-color: #ECEFF4;
+            border: 1px solid #CED5DF; border-radius: 8px; gridline-color: #DFE5EE;
+            selection-background-color: #D5E1F0; selection-color: #0F172A; outline: 0;
+            font-size: 8.2pt;
         }}
         QTableWidget::item {{
-            min-height: 32px; padding: 6px 10px; border-bottom: 1px solid #F1F5F9;
+            min-height: 28px; padding: 4px 6px; border-bottom: 1px solid #E3E8F0;
         }}
-        QTableWidget::item:hover {{ background: #F1F5F9; }}
-        QHeaderView {{ background: #F1F5F9; border: 0; }}
+        QTableWidget::item:hover {{ background: #E5EAF2; }}
+        QHeaderView {{ background: #E2E7EE; border: 0; }}
         QHeaderView::section {{
-            color: #475569; background: #F1F5F9; border: 0;
-            border-right: 1px solid #E2E8F0; border-bottom: 1px solid #CBD5E1;
-            padding: 9px 8px; font-size: 8.4pt; font-weight: 700;
+            color: #334155; background: #E2E7EE; border: 0;
+            border-right: 1px solid #D1D8E2; border-bottom: 1px solid #BFC8D6;
+            padding: 6px 5px; font-size: 7.7pt; font-weight: 700;
         }}
         QTableCornerButton::section {{
-            background: #F1F5F9; border: 0;
-            border-right: 1px solid #E2E8F0; border-bottom: 1px solid #CBD5E1;
+            background: #E2E7EE; border: 0;
+            border-right: 1px solid #D1D8E2; border-bottom: 1px solid #BFC8D6;
         }}
         QTextBrowser#PaperPreview {{
-            color: #1E293B; background: #F8FAFC; border: 1px solid #E2E8F0;
-            border-radius: 10px; padding: 4px;
+            color: #1E293B; background: #EDEFF3; border: 1px solid #CFD6E0;
+            border-radius: 9px; padding: 4px;
         }}
 
-        QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; border-radius: 4px; }}
-        QScrollBar::handle:vertical {{ background: #CBD5E1; min-height: 30px; border-radius: 4px; }}
-        QScrollBar::handle:vertical:hover {{ background: #94A3B8; }}
+        QScrollBar:vertical {{ background: transparent; width: 7px; margin: 2px; border-radius: 3px; }}
+        QScrollBar::handle:vertical {{ background: #B8C2D0; min-height: 28px; border-radius: 3px; }}
+        QScrollBar::handle:vertical:hover {{ background: #8B98AB; }}
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-        QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 2px; border-radius: 4px; }}
-        QScrollBar::handle:horizontal {{ background: #CBD5E1; min-width: 30px; border-radius: 4px; }}
-        QScrollBar::handle:horizontal:hover {{ background: #94A3B8; }}
+        QScrollBar:horizontal {{ background: transparent; height: 7px; margin: 2px; border-radius: 3px; }}
+        QScrollBar::handle:horizontal {{ background: #B8C2D0; min-width: 28px; border-radius: 3px; }}
+        QScrollBar::handle:horizontal:hover {{ background: #8B98AB; }}
         QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
 
-        QCheckBox {{ color: #334155; spacing: 8px; font-weight: 500; }}
-        QCheckBox::indicator {{ width: 16px; height: 16px; }}
-        QCheckBox::indicator:unchecked {{ background: #FFFFFF; border: 1.5px solid #94A3B8; border-radius: 4px; }}
+        QCheckBox {{ color: #2B394B; spacing: 7px; font-weight: 500; font-size: 8.3pt; }}
+        QCheckBox::indicator {{ width: 15px; height: 15px; }}
+        QCheckBox::indicator:unchecked {{ background: #F5F7FA; border: 1.5px solid #8A98AC; border-radius: 4px; }}
         QCheckBox::indicator:unchecked:hover {{ border-color: #334969; }}
         QCheckBox::indicator:checked {{ background: #334969; border: 1.5px solid #334969; border-radius: 4px; }}
 
-        QProgressBar {{ color: #475569; background: #E2E8F0; border: 0; border-radius: 5px; text-align: center; min-height: 10px; }}
+        QProgressBar {{ color: #3E4C5E; background: #D7DEE8; border: 0; border-radius: 5px; text-align: center; min-height: 9px; }}
         QProgressBar::chunk {{ background: #334969; border-radius: 5px; }}
-        QStatusBar {{ color: #64748B; background: #FFFFFF; border-top: 1px solid #E2E8F0; font-size: 8.2pt; }}
-        QToolTip {{ color: #F8FAFC; background: #1E293B; border: 1px solid #334155; padding: 6px 10px; border-radius: 6px; font-size: 8.2pt; }}
-        QDialog, QMessageBox {{ color: #1E293B; background: #FFFFFF; }}
+        QStatusBar {{ color: #526071; background: #EEF1F5; border-top: 1px solid #D3DAE4; font-size: 7.6pt; }}
+        QToolTip {{ color: #F1F5F9; background: #1E293B; border: 1px solid #334155; padding: 5px 9px; border-radius: 6px; font-size: 7.8pt; }}
+        QMenu {{
+            background: #F1F4F8; border: 1px solid #BFC8D6; border-radius: 9px;
+            padding: 4px; font-size: 8.4pt;
+        }}
+        QMenu::item {{
+            color: #1E293B; padding: 6px 18px 6px 9px; border-radius: 6px; font-weight: 500;
+        }}
+        QMenu::item:selected {{
+            background: #DFE7F2; color: #0F172A;
+        }}
+        QMenu::separator {{
+            height: 1px; background: #D3DAE4; margin: 3px 5px;
+        }}
+        QDialog, QMessageBox {{ color: #1E293B; background: #EEF1F5; }}
         QDialog QLabel, QMessageBox QLabel {{ color: #1E293B; }}
     """)
 
