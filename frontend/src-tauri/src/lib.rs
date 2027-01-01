@@ -143,10 +143,64 @@ fn save_attendance(app:tauri::AppHandle,input:AttendanceInput)->Result<(),String
  db.execute("INSERT INTO attendance_monthly(curriculum,semester,shift,year_month,pin,student_name,working_days,present_days,absent_days) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(curriculum,semester,shift,year_month,pin) DO UPDATE SET student_name=excluded.student_name,working_days=excluded.working_days,present_days=excluded.present_days,absent_days=excluded.absent_days",rusqlite::params![input.curriculum,input.semester,input.shift,input.year_month,pin,name,input.working_days,input.present_days,input.absent_days]).map_err(|e|e.to_string())?;Ok(())
 }
 
+
+
+#[derive(Serialize)]
+struct SemesterResultRow {
+ id:i64, curriculum:String, semester:i64, exam_session:String, pin:String,
+ student_name:String, branch_name:String, grand_total:Option<f64>, gpa:Option<f64>,
+ result:String, exam_type:String, source_file:String
+}
+#[tauri::command]
+fn list_semester_results(app:tauri::AppHandle,curriculum:Option<String>,semester:Option<i64>,exam_session:Option<String>,exam_type:Option<String>)->Result<Vec<SemesterResultRow>,String>{
+ let(db,_)=open_database(&app)?;
+ let mut st=db.prepare("SELECT id,curriculum,semester,exam_session,pin,student_name,branch_name,grand_total,gpa,result,exam_type,source_file FROM semester_results WHERE (?1 IS NULL OR curriculum=?1) AND (?2 IS NULL OR semester=?2) AND (?3 IS NULL OR exam_session=?3) AND (?4 IS NULL OR exam_type=?4) ORDER BY exam_session DESC,semester,pin COLLATE NOCASE").map_err(|e|e.to_string())?;
+ let it=st.query_map(rusqlite::params![curriculum,semester,exam_session,exam_type],|r|Ok(SemesterResultRow{id:r.get(0)?,curriculum:r.get(1)?,semester:r.get(2)?,exam_session:r.get(3)?,pin:r.get(4)?,student_name:r.get(5)?,branch_name:r.get(6)?,grand_total:r.get(7)?,gpa:r.get(8)?,result:r.get(9)?,exam_type:r.get(10)?,source_file:r.get(11)?})).map_err(|e|e.to_string())?;
+ it.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())
+}
+#[derive(Serialize)]
+struct CurriculumSubjectRow{curriculum:String,subject_code:String,subject_name:String,semester:i64,course_name:String,programming_language:String,weekly_periods:i64}
+#[tauri::command]
+fn list_curriculum_subjects(app:tauri::AppHandle,curriculum:Option<String>,semester:Option<i64>)->Result<Vec<CurriculumSubjectRow>,String>{
+ let(db,_)=open_database(&app)?;
+ let mut st=db.prepare("SELECT curriculum,subject_code,subject_name,semester,COALESCE(course_name,''),COALESCE(programming_language,''),weekly_periods FROM subjects WHERE (?1 IS NULL OR curriculum=?1) AND (?2 IS NULL OR semester=?2) ORDER BY curriculum,semester,subject_code").map_err(|e|e.to_string())?;
+ let it=st.query_map(rusqlite::params![curriculum,semester],|r|Ok(CurriculumSubjectRow{curriculum:r.get(0)?,subject_code:r.get(1)?,subject_name:r.get(2)?,semester:r.get(3)?,course_name:r.get(4)?,programming_language:r.get(5)?,weekly_periods:r.get(6)?})).map_err(|e|e.to_string())?;
+ it.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())
+}
+#[derive(Serialize)]
+struct CoExamRow{academic_year:String,semester:i64,shift:String,subject_code:String,mid_exam:String,student_count:i64,updated_at:String}
+#[tauri::command]
+fn list_co_exams(app:tauri::AppHandle,academic_year:Option<String>,semester:Option<i64>,shift:Option<String>)->Result<Vec<CoExamRow>,String>{
+ let(db,_)=open_database(&app)?;
+ let mut st=db.prepare("SELECT e.academic_year,e.semester,e.shift,e.subject_code,e.mid_exam,COUNT(s.id),e.updated_at FROM co_exam_configs e LEFT JOIN co_student_marks s ON s.exam_id=e.id WHERE (?1 IS NULL OR e.academic_year=?1) AND (?2 IS NULL OR e.semester=?2) AND (?3 IS NULL OR e.shift=?3) GROUP BY e.id ORDER BY e.updated_at DESC").map_err(|e|e.to_string())?;
+ let it=st.query_map(rusqlite::params![academic_year,semester,shift],|r|Ok(CoExamRow{academic_year:r.get(0)?,semester:r.get(1)?,shift:r.get(2)?,subject_code:r.get(3)?,mid_exam:r.get(4)?,student_count:r.get(5)?,updated_at:r.get(6)?})).map_err(|e|e.to_string())?;
+ it.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())
+}
+#[derive(Serialize)]
+struct QuestionBankRow{id:i64,curriculum:String,subject_code:String,topic_id:Option<i64>,topic_type:String,question_kind:String,marks:f64,difficulty:String,question:String,answer:String}
+#[tauri::command]
+fn search_question_bank(app:tauri::AppHandle,curriculum:Option<String>,subject_code:Option<String>,question_kind:Option<String>,search:Option<String>,limit:Option<i64>)->Result<Vec<QuestionBankRow>,String>{
+ let(db,_)=open_database(&app)?;
+ let needle=search.map(|s|format!("%{}%",s.trim()));
+ let take=limit.unwrap_or(200).clamp(1,500);
+ let mut st=db.prepare("SELECT id,curriculum,subject_code,topic_id,topic_type,question_kind,marks,difficulty,question,COALESCE(answer,'') FROM question_bank WHERE enabled=1 AND (?1 IS NULL OR curriculum=?1) AND (?2 IS NULL OR subject_code=?2) AND (?3 IS NULL OR question_kind=?3) AND (?4 IS NULL OR question LIKE ?4) ORDER BY subject_code,marks,difficulty,id LIMIT ?5").map_err(|e|e.to_string())?;
+ let it=st.query_map(rusqlite::params![curriculum,subject_code,question_kind,needle,take],|r|Ok(QuestionBankRow{id:r.get(0)?,curriculum:r.get(1)?,subject_code:r.get(2)?,topic_id:r.get(3)?,topic_type:r.get(4)?,question_kind:r.get(5)?,marks:r.get(6)?,difficulty:r.get(7)?,question:r.get(8)?,answer:r.get(9)?})).map_err(|e|e.to_string())?;
+ it.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())
+}
+#[derive(Serialize)]
+struct TimetableRow{curriculum:String,semester:i64,shift:String,day:i64,period:i64,subject_code:String,subject_name:String,staff_id:Option<i64>,staff_name:String,is_lab:bool}
+#[tauri::command]
+fn list_auto_timetable(app:tauri::AppHandle,curriculum:Option<String>,semester:Option<i64>,shift:Option<String>)->Result<Vec<TimetableRow>,String>{
+ let(db,_)=open_database(&app)?;
+ let mut st=db.prepare("SELECT curriculum,semester,shift,day,period,COALESCE(subject_code,''),COALESCE(subject_name,''),staff_id,COALESCE(staff_name,''),COALESCE(is_lab,0) FROM auto_timetable WHERE (?1 IS NULL OR curriculum=?1) AND (?2 IS NULL OR semester=?2) AND (?3 IS NULL OR shift=?3) ORDER BY curriculum,semester,shift,day,period").map_err(|e|e.to_string())?;
+ let it=st.query_map(rusqlite::params![curriculum,semester,shift],|r|Ok(TimetableRow{curriculum:r.get(0)?,semester:r.get(1)?,shift:r.get(2)?,day:r.get(3)?,period:r.get(4)?,subject_code:r.get(5)?,subject_name:r.get(6)?,staff_id:r.get(7)?,staff_name:r.get(8)?,is_lab:r.get::<_,i64>(9)?!=0})).map_err(|e|e.to_string())?;
+ it.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![database_overview,list_admissions,save_admission,list_attendance,save_attendance])
+        .invoke_handler(tauri::generate_handler![database_overview,list_admissions,save_admission,list_attendance,save_attendance,list_semester_results,list_curriculum_subjects,list_co_exams,search_question_bank,list_auto_timetable])
         .run(tauri::generate_context!())
         .expect("error while running Campus CMS");
 }
