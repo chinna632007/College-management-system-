@@ -163,6 +163,25 @@ class TestCOMarksEntryPage(unittest.TestCase):
         self.assertEqual(co_options_for_exam("CM-404", "Mid 2"), ("CO3", "CO4", "CO5"))
         self.assertEqual(co_options_for_exam("CM-102", "Mid 1"), ("CO1", "CO2"))
         self.assertEqual(co_options_for_exam("CM-102", "Mid 3"), ("CO4", "CO5"))
+        # Chapters above 6 (e.g. CM-101 Mid 3: 8, 9, 10) must never produce CO8/CO9/CO10.
+        cm101_mid3 = co_options_for_exam("CM-101", "Mid 3")
+        self.assertNotIn("CO10", cm101_mid3)
+        self.assertNotIn("CO9", cm101_mid3)
+        self.assertNotIn("CO8", cm101_mid3)
+        self.assertTrue(all(co in ("CO1", "CO2", "CO3", "CO4", "CO5", "CO6") for co in cm101_mid3))
+        # _COFormatDialog only shows the allowed COs passed in.
+        restricted_dialog = _COFormatDialog(
+            "CM-404 · Mid 1",
+            default_question_cos(),
+            None,
+            allowed_cos=co_options_for_exam("CM-404", "Mid 1"),
+        )
+        items_1a = [
+            restricted_dialog.selectors["1a"].itemText(i)
+            for i in range(restricted_dialog.selectors["1a"].count())
+        ]
+        self.assertEqual(items_1a, ["CO1", "CO2", "CO3"])
+        restricted_dialog.close()
 
         self.window.navigate("co_entry")
         page = self.window.pages["co_entry"]

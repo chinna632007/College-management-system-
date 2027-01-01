@@ -51,10 +51,12 @@ class TestCMSWindow(unittest.TestCase):
         self.assertIn("dashboard", self.window.pages)
 
     def test_navigation_switches_to_timetable_and_question_paper(self):
-        self.window.navigate("timetable")
+        self.window.navigate("curriculum")
         self.assertEqual(self.window.stack.currentIndex(), 1)
-        self.window.navigate("question_paper")
+        self.window.navigate("timetable")
         self.assertEqual(self.window.stack.currentIndex(), 2)
+        self.window.navigate("question_paper")
+        self.assertEqual(self.window.stack.currentIndex(), 3)
 
     def test_all_modules_have_pages(self):
         self.assertEqual(len(self.window.pages), 8)

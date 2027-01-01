@@ -75,7 +75,7 @@ def assignment_count_for_exam(subject_code: str, mid_exam: str) -> int:
 
 
 def co_options_for_exam(subject_code: str, mid_exam: str) -> tuple[str, ...]:
-    """Return only the CO labels covered by this mid exam's syllabus chapters."""
+    """Return only valid CO labels (CO1–CO6) covered by this mid exam's syllabus chapters."""
     code = subject_code.strip().upper()
     if code and mid_exam.strip():
         rows = list_exam_syllabus(code, mid_exam.strip())
@@ -85,7 +85,7 @@ def co_options_for_exam(subject_code: str, mid_exam: str) -> tuple[str, ...]:
                 token = part.strip()
                 if token.isdigit():
                     label = f"CO{int(token)}"
-                    if label not in cos:
+                    if label in CO_OPTIONS and label not in cos:
                         cos.append(label)
             if cos:
                 return tuple(cos)

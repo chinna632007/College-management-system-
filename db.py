@@ -216,6 +216,14 @@ def ensure_master_tables(conn: sqlite3.Connection | None = None) -> None:
                 ON question_bank(curriculum, subject_code, topic_type, question_kind, topic_id);
             """
         )
+        # Ensure legacy databases have weekly_periods on subjects.
+        subject_cols = {
+            row[1] for row in connection.execute("PRAGMA table_info(subjects)")
+        }
+        if "weekly_periods" not in subject_cols:
+            connection.execute(
+                "ALTER TABLE subjects ADD COLUMN weekly_periods INTEGER NOT NULL DEFAULT 4"
+            )
         connection.executemany(
             "INSERT OR IGNORE INTO curriculums (curriculum, start_year) VALUES (?, ?)",
             [("C20", 2020), ("C23", 2023), ("C26", 2026)],

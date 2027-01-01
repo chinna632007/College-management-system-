@@ -116,6 +116,7 @@ RED = "#B94C43"
 
 MODULES = [
     ("dashboard", "Overview", "home"),
+    ("curriculum", "Curriculum", "book"),
     ("timetable", "Timetable", "calendar"),
     ("question_paper", "Exam papers", "document"),
     ("co_entry", "CO Marks Entry", "target"),
@@ -679,6 +680,9 @@ class DashboardPage(QWidget):
         modules_grid.setColumnStretch(2, 1)
 
         modules = [
+            ("curriculum", "book", "Curriculum",
+             "Manage curriculums, subjects, exam types, syllabus topics, and exam scopes.",
+             "Loading curriculum summary…", "Manage curriculum", True),
             ("timetable", "calendar", "Timetable",
              "Assign faculty and subjects, then generate conflict-aware weekly schedules.",
              "Loading timetable summary…", "Open timetable", True),
@@ -760,6 +764,7 @@ class DashboardPage(QWidget):
 
     def refresh_summary(self):
         fallback = {
+            "curriculum": "Curriculums · Subjects · Syllabus · Exam Syllabus",
             "timetable": "SQLite-backed weekly schedules · Shift 1 & Shift 2",
             "co_entry": "Mid 1–3 · Course outcomes · CSV export",
             "semester_marks": "SBTET PDF import · Regular & supplementary",
@@ -775,6 +780,14 @@ class DashboardPage(QWidget):
                     return int(conn.execute(
                         f"SELECT COUNT({expression}) FROM {table}"
                     ).fetchone()[0] or 0)
+
+                curr_n = count("curriculums")
+                subj_n = count("subjects")
+                topic_n = count("topics")
+                self._set_metric(
+                    "curriculum",
+                    f"{curr_n} curriculums  ·  {subj_n} subjects  ·  {topic_n} syllabus topics",
+                )
 
                 staff_n = count("staff")
                 assigned_n = count("faculty_subjects")
@@ -4541,7 +4554,7 @@ class CMSWindow(QMainWindow):
         lookup = {key: (label, icon_name) for key, label, icon_name in MODULES}
         groups = [
             ("GENERAL", ["dashboard"]),
-            ("ACADEMIC TOOLS", ["timetable", "question_paper", "co_entry"]),
+            ("ACADEMIC TOOLS", ["curriculum", "timetable", "question_paper", "co_entry"]),
             ("STUDENT RECORDS", ["semester_marks", "attendance", "admission"]),
         ]
         for group_title, keys in groups:
@@ -4613,9 +4626,11 @@ class CMSWindow(QMainWindow):
 
     def _build_pages(self):
         from admissions.page import AdmissionsPage
+        from curriculum.page import CurriculumPage
 
         page_map = {
             "dashboard": self.dashboard if hasattr(self, "dashboard") else DashboardPage(self.service),
+            "curriculum": CurriculumPage(),
             "timetable": TimetablePage(self.service),
             "question_paper": QuestionPaperPage(),
             "co_entry": COMarksEntryPage(),
@@ -4647,6 +4662,8 @@ class CMSWindow(QMainWindow):
         self.stack.setCurrentIndex(index)
         if key == "dashboard":
             self.dashboard.refresh_summary()
+        elif key == "curriculum":
+            self.pages["curriculum"].refresh()
         elif key == "co_entry":
             self.pages["co_entry"].refresh_recorded_list()
         elif key == "admission":
