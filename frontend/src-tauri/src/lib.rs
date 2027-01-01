@@ -2,7 +2,6 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf, time::Duration};
 use tauri::Manager;
-
 #[derive(Serialize)]
 struct DatabaseOverview {
     tables: usize,
@@ -10,7 +9,6 @@ struct DatabaseOverview {
     database: String,
     path: String,
 }
-
 fn database_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     #[cfg(all(debug_assertions, not(target_os = "android")))]
     {
@@ -22,7 +20,6 @@ fn database_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
             }
         }
     }
-
     let saved=read_settings(app)?;
     if let Some(configured)=saved.database_path {
         let selected=PathBuf::from(configured);
@@ -32,7 +29,6 @@ fn database_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&app_data).map_err(|e| format!("Cannot create app data directory: {e}"))?;
     let target = app_data.join("cms.db");
-
     if !target.exists() {
         #[cfg(not(target_os = "android"))]
         if let Ok(exe) = std::env::current_exe() {
@@ -47,7 +43,6 @@ fn database_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     }
     Ok(target)
 }
-
 fn open_database(app: &tauri::AppHandle) -> Result<(Connection, PathBuf), String> {
     let path = database_path(app)?;
     let connection = Connection::open(&path)
@@ -57,7 +52,6 @@ fn open_database(app: &tauri::AppHandle) -> Result<(Connection, PathBuf), String
         .map_err(|e| format!("Could not configure SQLite: {e}"))?;
     Ok((connection, path))
 }
-
 #[tauri::command]
 fn database_overview(app: tauri::AppHandle) -> Result<DatabaseOverview, String> {
     let (connection, path) = open_database(&app)?;
@@ -70,7 +64,6 @@ fn database_overview(app: tauri::AppHandle) -> Result<DatabaseOverview, String> 
         .collect::<Result<_, _>>()
         .map_err(|e| e.to_string())?;
     drop(statement);
-
     let mut records = 0_u64;
     for table in &tables {
         let escaped = table.replace('"', "\"\"");
@@ -79,7 +72,6 @@ fn database_overview(app: tauri::AppHandle) -> Result<DatabaseOverview, String> 
             .map_err(|e| format!("Could not count records in {table}: {e}"))?;
         records = records.saturating_add(count);
     }
-
     Ok(DatabaseOverview {
         tables: tables.len(),
         records,
@@ -87,9 +79,6 @@ fn database_overview(app: tauri::AppHandle) -> Result<DatabaseOverview, String> 
         path: path.display().to_string(),
     })
 }
-
-
-
 #[derive(Serialize, Deserialize, Clone)]
 struct StoredSettings { database_path: Option<String>, theme: String }
 #[derive(Serialize)]
@@ -147,7 +136,6 @@ fn set_app_theme(app:tauri::AppHandle,theme:String)->Result<(),String>{
  saved.theme=theme;
  write_settings(&app,&saved)
 }
-
 #[derive(Serialize)]
 struct AdmissionRecord{id:i64,student:i64,name:String,ticket:String,pin:String,rank:String,category:String,stage:String,outcome:String,branch:String,year:String,semester:String,admitted:String,college:String,notes:String,origin:String}
 #[derive(Deserialize)]
@@ -183,9 +171,6 @@ fn save_admission(app:tauri::AppHandle,input:AdmissionInput)->Result<i64,String>
  let sid=if let Some(sid)=input.student{tx.execute("UPDATE admission_people SET name=?1,ticket=?2,pin=?3,rank=?4,category=?5 WHERE student=?6",rusqlite::params![name,if ticket.is_empty(){None}else{Some(ticket)},if pin.is_empty(){None}else{Some(pin)},input.rank,input.category,sid]).map_err(|e|format!("Student could not be updated: {e}"))?;sid}else{tx.execute("INSERT INTO admission_people(name,ticket,pin,rank,category,intake) VALUES(?1,?2,?3,?4,?5,?6)",rusqlite::params![name,if ticket.is_empty(){None}else{Some(ticket)},if pin.is_empty(){None}else{Some(pin)},input.rank,input.category,year]).map_err(|e|format!("Student already exists or could not be saved: {e}"))?;tx.last_insert_rowid()};
  tx.execute("INSERT INTO admission_events(student,stage,outcome,branch,year,semester,admitted,college,notes) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",rusqlite::params![sid,input.stage,input.outcome,branch,year,input.semester,admitted,input.college,input.notes]).map_err(|e|e.to_string())?;let id=tx.last_insert_rowid();tx.commit().map_err(|e|e.to_string())?;Ok(id)
 }
-
-
-
 fn validate_database_file(path:&PathBuf)->Result<Connection,String>{
  if !path.is_file(){return Err("The selected database file does not exist.".into());}
  let db=Connection::open(path).map_err(|e|format!("Cannot open SQLite database: {e}"))?;
@@ -209,8 +194,7 @@ fn export_database(app:tauri::AppHandle,path:String)->Result<String,String>{
  if !parent.is_dir(){return Err("The export folder does not exist.".into());}
  let (db,source)=open_database(&app)?;
  if destination==source{return Err("Choose a different file from the active database.".into());}
- let escaped=destination.to_string_lossy().replace('\\'', "''");
- db.execute(&format!("VACUUM INTO '{escaped}'"),[]).map_err(|e|format!("Database export failed: {e}"))?;
+ db.execute("VACUUM INTO ?1",[destination.to_string_lossy().as_ref()]).map_err(|e|format!("Database export failed: {e}"))?;
  Ok(destination.display().to_string())
 }
 #[tauri::command]
@@ -221,15 +205,13 @@ fn import_database(app:tauri::AppHandle,path:String)->Result<String,String>{
  let imported=validate_database_file(&source)?;
  let app_data=app.path().app_data_dir().map_err(|e|e.to_string())?;
  let destination=unique_database_path(&app_data,"cms-imported")?;
- let escaped=destination.to_string_lossy().replace('\\'', "''");
- imported.execute(&format!("VACUUM INTO '{escaped}'"),[]).map_err(|e|format!("Could not create imported database copy: {e}"))?;
+ imported.execute("VACUUM INTO ?1",[destination.to_string_lossy().as_ref()]).map_err(|e|format!("Could not create imported database copy: {e}"))?;
  drop(imported);
  let mut saved=read_settings(&app)?;
  saved.database_path=Some(destination.to_string_lossy().into_owned());
  if let Err(e)=write_settings(&app,&saved){let _=fs::remove_file(&destination);return Err(e);}
  Ok(destination.display().to_string())
 }
-
 #[derive(Serialize)]
 struct AttendanceRow{pin:String,student_name:String,working_days:f64,present_days:f64,absent_days:f64,percentage:Option<f64>}
 #[derive(Deserialize)]
@@ -252,10 +234,6 @@ fn save_attendance(app:tauri::AppHandle,input:AttendanceInput)->Result<(),String
  let name=if input.student_name.trim().is_empty(){db.query_row("SELECT student_name FROM semester_results WHERE UPPER(pin)=?1 AND student_name<>'' LIMIT 1",[&pin],|r|r.get::<_,String>(0)).unwrap_or_default()}else{input.student_name.trim().to_string()};
  db.execute("INSERT INTO attendance_monthly(curriculum,semester,shift,year_month,pin,student_name,working_days,present_days,absent_days) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(curriculum,semester,shift,year_month,pin) DO UPDATE SET student_name=excluded.student_name,working_days=excluded.working_days,present_days=excluded.present_days,absent_days=excluded.absent_days",rusqlite::params![input.curriculum,input.semester,input.shift,input.year_month,pin,name,input.working_days,input.present_days,input.absent_days]).map_err(|e|e.to_string())?;Ok(())
 }
-
-
-
-
 #[derive(Serialize)]
 struct AttendanceStudent { pin: String, student_name: String }
 #[derive(Serialize)]
@@ -311,7 +289,6 @@ fn mark_attendance_day(app:tauri::AppHandle,curriculum:String,semester:i64,shift
  tx.execute("INSERT INTO attendance_records(curriculum,semester,shift,year_month,pin,day,status) VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(curriculum,semester,shift,year_month,pin,day) DO UPDATE SET status=excluded.status",rusqlite::params![curriculum,semester,shift,year_month,p,day,st]).map_err(|e|e.to_string())?;
  }tx.commit().map_err(|e|e.to_string())
 }
-
 #[derive(Serialize)]
 struct SemesterResultRow {
  id:i64, curriculum:String, semester:i64, exam_session:String, pin:String,
@@ -363,11 +340,10 @@ fn list_auto_timetable(app:tauri::AppHandle,curriculum:Option<String>,semester:O
  let it=st.query_map(rusqlite::params![curriculum,semester,shift],|r|Ok(TimetableRow{curriculum:r.get(0)?,semester:r.get(1)?,shift:r.get(2)?,day:r.get(3)?,period:r.get(4)?,subject_code:r.get(5)?,subject_name:r.get(6)?,staff_id:r.get(7)?,staff_name:r.get(8)?,is_lab:r.get::<_,i64>(9)?!=0})).map_err(|e|e.to_string())?;
  it.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())
 }
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![database_overview,get_app_settings,set_database_path,set_app_theme,export_database,import_database,list_admissions,save_admission,list_attendance,save_attendance,list_attendance_roster,add_attendance_student,list_daily_attendance,set_daily_attendance,mark_attendance_day,list_semester_results,list_curriculum_subjects,list_co_exams,search_question_bank,list_auto_timetable])
         .run(tauri::generate_context!())
-        .expect("error while running Campus CMS");
+        .expect("error while running College Management System");
 }
