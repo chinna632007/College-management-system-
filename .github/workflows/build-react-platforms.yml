@@ -20,7 +20,7 @@ permissions:
 
 # Don't spend runner minutes finishing an obsolete build after a newer push.
 concurrency:
-  group: \${{ github.workflow }}-\${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -36,9 +36,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.npm
-          key: \${{ runner.os }}-npm-\${{ hashFiles('frontend/package.json') }}
+          key: ${{ runner.os }}-npm-${{ hashFiles('frontend/package.json') }}
           restore-keys: |
-            \${{ runner.os }}-npm-
+            ${{ runner.os }}-npm-
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
@@ -74,9 +74,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.npm
-          key: \${{ runner.os }}-npm-\${{ hashFiles('frontend/package.json') }}
+          key: ${{ runner.os }}-npm-${{ hashFiles('frontend/package.json') }}
           restore-keys: |
-            \${{ runner.os }}-npm-
+            ${{ runner.os }}-npm-
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
@@ -108,9 +108,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.npm
-          key: \${{ runner.os }}-npm-\${{ hashFiles('frontend/package.json') }}
+          key: ${{ runner.os }}-npm-${{ hashFiles('frontend/package.json') }}
           restore-keys: |
-            \${{ runner.os }}-npm-
+            ${{ runner.os }}-npm-
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache Rust Android build artifacts
         uses: Swatinem/rust-cache@v2
@@ -128,13 +128,13 @@ jobs:
         run: |
           sdkmanager "ndk;27.2.12479018"
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
-      - name: Install Rust Android targets
-        run: rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+      - name: Install Rust Android target (ARM64)
+        run: rustup target add aarch64-linux-android
       - name: Cache cargo-ndk executable
         uses: actions/cache@v4
         with:
           path: ~/.cargo/bin/cargo-ndk
-          key: cargo-ndk-\${{ runner.os }}-v1
+          key: cargo-ndk-${{ runner.os }}-v1
       - name: Install cargo-ndk when not cached
         run: |
           if ! command -v cargo-ndk >/dev/null 2>&1; then
@@ -152,17 +152,23 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-\${{ runner.os }}-\${{ hashFiles('frontend/package.json', 'frontend/src-tauri/Cargo.toml') }}
+          key: gradle-${{ runner.os }}-${{ hashFiles('frontend/package.json', 'frontend/src-tauri/Cargo.toml') }}
           restore-keys: |
-            gradle-\${{ runner.os }}-
-      - name: Build Android APK
+            gradle-${{ runner.os }}-
+      - name: Build Android APK (ARM64 only)
         working-directory: frontend
-        run: npx tauri android build --apk
+        run: npx tauri android build --apk --target aarch64
       - name: Sign and verify Android APK
         working-directory: frontend
+        shell: bash
         run: |
-          APK="src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk"
-          SIGNED_APK="src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk"
+          APK="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*-release-unsigned.apk' -print -quit)"
+          if [ -z "$APK" ]; then
+            echo "No unsigned release APK was produced."
+            find src-tauri/gen/android/app/build/outputs -maxdepth 6 -type f -print || true
+            exit 1
+          fi
+          SIGNED_APK="$GITHUB_WORKSPACE/Campus-CMS-Android.apk"
           keytool -genkeypair -v \
             -keystore "$RUNNER_TEMP/campus-cms-debug.keystore" \
             -storepass android -keypass android \
@@ -178,6 +184,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Campus-CMS-Android
-          path: frontend/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
+          path: Campus-CMS-Android.apk
           if-no-files-found: error
           retention-days: 14
