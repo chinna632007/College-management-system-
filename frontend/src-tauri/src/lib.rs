@@ -23,6 +23,12 @@ fn database_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         }
     }
 
+    let saved=read_settings(app)?;
+    if let Some(configured)=saved.database_path {
+        let selected=PathBuf::from(configured);
+        if !selected.is_file(){return Err(format!("Configured database file no longer exists: {}",selected.display()));}
+        return selected.canonicalize().map_err(|e|e.to_string());
+    }
     let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&app_data).map_err(|e| format!("Cannot create app data directory: {e}"))?;
     let target = app_data.join("cms.db");
@@ -82,6 +88,65 @@ fn database_overview(app: tauri::AppHandle) -> Result<DatabaseOverview, String> 
     })
 }
 
+
+
+#[derive(Serialize, Deserialize, Clone)]
+struct StoredSettings { database_path: Option<String>, theme: String }
+#[derive(Serialize)]
+struct AppSettingsView { database_path: String, theme: String, tables: usize, records: u64 }
+fn settings_file(app:&tauri::AppHandle)->Result<PathBuf,String>{
+ let dir=app.path().app_config_dir().map_err(|e|e.to_string())?;
+ fs::create_dir_all(&dir).map_err(|e|format!("Cannot create settings directory: {e}"))?;
+ Ok(dir.join("settings.json"))
+}
+fn read_settings(app:&tauri::AppHandle)->Result<StoredSettings,String>{
+ let file=settings_file(app)?;
+ if !file.exists(){return Ok(StoredSettings{database_path:None,theme:"light".into()});}
+ let raw=fs::read_to_string(file).map_err(|e|e.to_string())?;
+ let mut settings:StoredSettings=serde_json::from_str(&raw).map_err(|e|format!("Application settings are invalid: {e}"))?;
+ if !["light","dark","system"].contains(&settings.theme.as_str()){settings.theme="light".into();}
+ Ok(settings)
+}
+fn write_settings(app:&tauri::AppHandle,value:&StoredSettings)->Result<(),String>{
+ let file=settings_file(app)?;
+ let raw=serde_json::to_string_pretty(value).map_err(|e|e.to_string())?;
+ let temp=file.with_extension("json.tmp");
+ fs::write(&temp,raw).map_err(|e|e.to_string())?;
+ fs::rename(&temp,&file).map_err(|e|e.to_string())
+}
+#[tauri::command]
+fn get_app_settings(app:tauri::AppHandle)->Result<AppSettingsView,String>{
+ let (db,path)=open_database(&app)?;
+ let mut st=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").map_err(|e|e.to_string())?;
+ let names=st.query_map([],|r|r.get::<_,String>(0)).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
+ drop(st);
+ let mut records=0_u64;
+ for name in &names {let escaped=name.replace('"',"\"\"");let sql=format!("SELECT COUNT(*) FROM \"{escaped}\"");let n:u64=db.query_row(&sql,[],|r|r.get(0)).map_err(|e|format!("Could not count records in {name}: {e}"))?;records=records.saturating_add(n);}
+ let saved=read_settings(&app)?;
+ Ok(AppSettingsView{database_path:path.display().to_string(),theme:saved.theme,tables:names.len(),records})
+}
+#[tauri::command]
+fn set_database_path(app:tauri::AppHandle,path:String)->Result<(),String>{
+ let raw=path.trim();if raw.is_empty(){return Err("Enter a database file path.".into());}
+ let selected=PathBuf::from(raw);
+ if !selected.is_absolute(){return Err("Use an absolute database file path.".into());}
+ if !selected.is_file(){return Err("The database file does not exist. Choose an existing SQLite database.".into());}
+ let canonical=selected.canonicalize().map_err(|e|e.to_string())?;
+ let check=Connection::open(&canonical).map_err(|e|format!("Cannot open this database: {e}"))?;
+ let integrity:String=check.query_row("PRAGMA quick_check",[],|r|r.get(0)).map_err(|e|format!("SQLite validation failed: {e}"))?;
+ if integrity!="ok"{return Err(format!("SQLite integrity check failed: {integrity}"));}
+ drop(check);
+ let mut saved=read_settings(&app)?;
+ saved.database_path=Some(canonical.to_string_lossy().into_owned());
+ write_settings(&app,&saved)
+}
+#[tauri::command]
+fn set_app_theme(app:tauri::AppHandle,theme:String)->Result<(),String>{
+ if !["light","dark","system"].contains(&theme.as_str()){return Err("Choose Light, Dark, or System theme.".into());}
+ let mut saved=read_settings(&app)?;
+ saved.theme=theme;
+ write_settings(&app,&saved)
+}
 
 #[derive(Serialize)]
 struct AdmissionRecord{id:i64,student:i64,name:String,ticket:String,pin:String,rank:String,category:String,stage:String,outcome:String,branch:String,year:String,semester:String,admitted:String,college:String,notes:String,origin:String}
@@ -257,7 +322,7 @@ fn list_auto_timetable(app:tauri::AppHandle,curriculum:Option<String>,semester:O
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![database_overview,list_admissions,save_admission,list_attendance,save_attendance,list_attendance_roster,add_attendance_student,list_daily_attendance,set_daily_attendance,mark_attendance_day,list_semester_results,list_curriculum_subjects,list_co_exams,search_question_bank,list_auto_timetable])
+        .invoke_handler(tauri::generate_handler![database_overview,get_app_settings,set_database_path,set_app_theme,list_admissions,save_admission,list_attendance,save_attendance,list_attendance_roster,add_attendance_student,list_daily_attendance,set_daily_attendance,mark_attendance_day,list_semester_results,list_curriculum_subjects,list_co_exams,search_question_bank,list_auto_timetable])
         .run(tauri::generate_context!())
         .expect("error while running Campus CMS");
 }
