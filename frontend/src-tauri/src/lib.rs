@@ -119,10 +119,34 @@ fn save_admission(app:tauri::AppHandle,input:AdmissionInput)->Result<i64,String>
  tx.execute("INSERT INTO admission_events(student,stage,outcome,branch,year,semester,admitted,college,notes) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",rusqlite::params![sid,input.stage,input.outcome,branch,year,input.semester,admitted,input.college,input.notes]).map_err(|e|e.to_string())?;let id=tx.last_insert_rowid();tx.commit().map_err(|e|e.to_string())?;Ok(id)
 }
 
+
+#[derive(Serialize)]
+struct AttendanceRow{pin:String,student_name:String,working_days:f64,present_days:f64,absent_days:f64,percentage:Option<f64>}
+#[derive(Deserialize)]
+struct AttendanceInput{curriculum:String,semester:i64,shift:String,year_month:String,pin:String,student_name:String,working_days:f64,present_days:f64,absent_days:f64}
+fn ensure_attendance(db:&Connection)->Result<(),String>{db.execute_batch("CREATE TABLE IF NOT EXISTS attendance_monthly(curriculum TEXT NOT NULL,semester INTEGER NOT NULL,shift TEXT NOT NULL,year_month TEXT NOT NULL,pin TEXT NOT NULL,student_name TEXT NOT NULL DEFAULT '',working_days REAL NOT NULL DEFAULT 0,present_days REAL NOT NULL DEFAULT 0,absent_days REAL NOT NULL DEFAULT 0,PRIMARY KEY(curriculum,semester,shift,year_month,pin));").map_err(|e|e.to_string())}
+#[tauri::command]
+fn list_attendance(app:tauri::AppHandle,curriculum:String,semester:i64,shift:String,year_month:String)->Result<Vec<AttendanceRow>,String>{
+ let(db,_)=open_database(&app)?;ensure_attendance(&db)?;
+ let mut st=db.prepare("SELECT pin,student_name,working_days,present_days,absent_days FROM attendance_monthly WHERE curriculum=?1 AND semester=?2 AND shift=?3 AND year_month=?4 ORDER BY pin COLLATE NOCASE").map_err(|e|e.to_string())?;
+ let it=st.query_map(rusqlite::params![curriculum,semester,shift,year_month],|r|{let w:f64=r.get(2)?;let p:f64=r.get(3)?;let a:f64=r.get(4)?;Ok(AttendanceRow{pin:r.get(0)?,student_name:r.get(1)?,working_days:w,present_days:p,absent_days:a,percentage:if w>0.0{Some((p/w*100.0*100.0).round()/100.0)}else{None}})}).map_err(|e|e.to_string())?;
+ let mut out=Vec::new();for x in it{out.push(x.map_err(|e|e.to_string())?);}Ok(out)
+}
+#[tauri::command]
+fn save_attendance(app:tauri::AppHandle,input:AttendanceInput)->Result<(),String>{
+ let pin=input.pin.trim().to_uppercase();if pin.is_empty(){return Err("PIN is required.".into());}
+ let parts:Vec<&str>=input.year_month.split('-').collect();if parts.len()!=2||parts[0].len()!=4||parts[1].parse::<u32>().map_or(true,|m|m<1||m>12){return Err("Choose a valid month in YYYY-MM format.".into());}
+ if input.semester<1||input.semester>8{return Err("Semester must be from 1 to 8.".into());}
+ if input.working_days<0.0||input.present_days<0.0||input.absent_days<0.0||input.present_days+input.absent_days>input.working_days+0.001{return Err("Present and absent days cannot exceed working days.".into());}
+ let(db,_)=open_database(&app)?;ensure_attendance(&db)?;
+ let name=if input.student_name.trim().is_empty(){db.query_row("SELECT student_name FROM semester_results WHERE UPPER(pin)=?1 AND student_name<>'' LIMIT 1",[&pin],|r|r.get::<_,String>(0)).unwrap_or_default()}else{input.student_name.trim().to_string()};
+ db.execute("INSERT INTO attendance_monthly(curriculum,semester,shift,year_month,pin,student_name,working_days,present_days,absent_days) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(curriculum,semester,shift,year_month,pin) DO UPDATE SET student_name=excluded.student_name,working_days=excluded.working_days,present_days=excluded.present_days,absent_days=excluded.absent_days",rusqlite::params![input.curriculum,input.semester,input.shift,input.year_month,pin,name,input.working_days,input.present_days,input.absent_days]).map_err(|e|e.to_string())?;Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![database_overview,list_admissions,save_admission])
+        .invoke_handler(tauri::generate_handler![database_overview,list_admissions,save_admission,list_attendance,save_attendance])
         .run(tauri::generate_context!())
         .expect("error while running Campus CMS");
 }
