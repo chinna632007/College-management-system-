@@ -18,6 +18,11 @@ on:
 permissions:
   contents: read
 
+# Don't spend runner minutes finishing an obsolete build after a newer push.
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   linux:
     name: Linux desktop
@@ -27,14 +32,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Cache npm downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: \${{ runner.os }}-npm-\${{ hashFiles('frontend/package.json') }}
+          restore-keys: |
+            \${{ runner.os }}-npm-
       - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: frontend/src-tauri -> target
+          shared-key: tauri-linux
       - name: Install Tauri Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libwebkit2gtk-4.1-dev
+          sudo apt-get install -y --no-install-recommends build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libwebkit2gtk-4.1-dev
       - name: Install frontend dependencies
         working-directory: frontend
-        run: npm install
+        run: npm install --prefer-offline --no-audit --no-fund
       - name: Build Linux packages
         working-directory: frontend
         run: npm run tauri:build
@@ -53,10 +70,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Cache npm downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: \${{ runner.os }}-npm-\${{ hashFiles('frontend/package.json') }}
+          restore-keys: |
+            \${{ runner.os }}-npm-
       - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: frontend/src-tauri -> target
+          shared-key: tauri-windows
       - name: Install frontend dependencies
         working-directory: frontend
-        run: npm install
+        run: npm install --prefer-offline --no-audit --no-fund
       - name: Build Windows packages
         working-directory: frontend
         run: npm run tauri:build
@@ -75,11 +104,24 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Cache npm downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: \${{ runner.os }}-npm-\${{ hashFiles('frontend/package.json') }}
+          restore-keys: |
+            \${{ runner.os }}-npm-
       - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust Android build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: frontend/src-tauri -> target
+          shared-key: tauri-android
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
@@ -89,11 +131,19 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - name: Install Rust Android targets
         run: rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
-      - name: Install cargo-ndk
-        run: cargo install cargo-ndk --locked
+      - name: Cache cargo-ndk executable
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-\${{ runner.os }}-v1
+      - name: Install cargo-ndk when not cached
+        run: |
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk --locked
+          fi
       - name: Install frontend dependencies
         working-directory: frontend
-        run: npm install
+        run: npm install --prefer-offline --no-audit --no-fund
       - name: Initialize Tauri Android project
         working-directory: frontend
         run: npx tauri android init
