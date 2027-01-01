@@ -90,10 +90,10 @@ fn settings_file(app:&tauri::AppHandle)->Result<PathBuf,String>{
 }
 fn read_settings(app:&tauri::AppHandle)->Result<StoredSettings,String>{
  let file=settings_file(app)?;
- if !file.exists(){return Ok(StoredSettings{database_path:None,theme:"light".into()});}
+ if !file.exists(){return Ok(StoredSettings{database_path:None,theme:"system".into()});}
  let raw=fs::read_to_string(file).map_err(|e|e.to_string())?;
  let mut settings:StoredSettings=serde_json::from_str(&raw).map_err(|e|format!("Application settings are invalid: {e}"))?;
- if !["light","dark","system"].contains(&settings.theme.as_str()){settings.theme="light".into();}
+ if !["light","dark","system"].contains(&settings.theme.as_str()){settings.theme="system".into();}
  Ok(settings)
 }
 fn write_settings(app:&tauri::AppHandle,value:&StoredSettings)->Result<(),String>{

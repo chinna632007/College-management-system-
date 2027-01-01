@@ -68,7 +68,7 @@ function TimetableModule(){
 
 type AppSettings={database_path:string;theme:string;tables:number;records:number};
 function SettingsModule(){
- const [settings,setSettings]=useState<AppSettings|null>(null),[path,setPath]=useState(""),[importPath,setImportPath]=useState(""),[exportPath,setExportPath]=useState(""),[theme,setTheme]=useState("light"),[busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
+ const [settings,setSettings]=useState<AppSettings|null>(null),[path,setPath]=useState(""),[importPath,setImportPath]=useState(""),[exportPath,setExportPath]=useState(""),[theme,setTheme]=useState("system"),[busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
  const load=async()=>{setBusy(true);setError("");try{const s=await invoke<AppSettings>("get_app_settings");setSettings(s);setPath(s.database_path);setTheme(s.theme);document.documentElement.dataset.theme=s.theme;}catch(e){setError(String(e))}finally{setBusy(false)}};
  useEffect(()=>{void load()},[]);
  const savePath=async()=>{setBusy(true);setError("");setMessage("");try{await invoke("set_database_path",{path:path.trim()});const s=await invoke<AppSettings>("get_app_settings");setSettings(s);setPath(s.database_path);setTheme(s.theme);setMessage("Database location saved. Existing database files were not moved or deleted.");}catch(e){setError(String(e))}finally{setBusy(false)}};

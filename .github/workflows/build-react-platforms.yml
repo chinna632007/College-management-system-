@@ -52,6 +52,9 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm install --prefer-offline --no-audit --no-fund
+      - name: Regenerate platform icons from the canonical CMS icon
+        working-directory: frontend
+        run: npx tauri icon src-tauri/icons/icon.png
       - name: Build Linux packages
         working-directory: frontend
         run: npm run tauri:build
@@ -86,6 +89,9 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm install --prefer-offline --no-audit --no-fund
+      - name: Regenerate platform icons from the canonical CMS icon
+        working-directory: frontend
+        run: npx tauri icon src-tauri/icons/icon.png
       - name: Build Windows packages
         working-directory: frontend
         run: npm run tauri:build
@@ -153,6 +159,9 @@ jobs:
       - name: Initialize Tauri Android project
         working-directory: frontend
         run: npx tauri android init --ci
+      - name: Regenerate Android launcher icons from the canonical CMS icon
+        working-directory: frontend
+        run: npx tauri icon src-tauri/icons/icon.png
       - name: Cache Gradle dependencies
         uses: actions/cache@v4
         with:
