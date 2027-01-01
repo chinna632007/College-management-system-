@@ -23,6 +23,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "icon": ["icons/icon.png", "icons/icon.ico"],
     "category": "Education",
     "shortDescription": "College management workspace",
     "longDescription": "A desktop and mobile workspace for college administration."
