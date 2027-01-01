@@ -145,6 +145,63 @@ fn save_attendance(app:tauri::AppHandle,input:AttendanceInput)->Result<(),String
 
 
 
+
+#[derive(Serialize)]
+struct AttendanceStudent { pin: String, student_name: String }
+#[derive(Serialize)]
+struct DailyAttendanceRow { pin: String, day: i64, status: String }
+fn ensure_daily_attendance(db: &Connection) -> Result<(), String> {
+ db.execute_batch("CREATE TABLE IF NOT EXISTS attendance_roster(curriculum TEXT NOT NULL,semester INTEGER NOT NULL,shift TEXT NOT NULL,pin TEXT NOT NULL,PRIMARY KEY(curriculum,semester,shift,pin));
+ CREATE TABLE IF NOT EXISTS attendance_records(curriculum TEXT NOT NULL,semester INTEGER NOT NULL,shift TEXT NOT NULL,year_month TEXT NOT NULL,pin TEXT NOT NULL,day INTEGER NOT NULL CHECK(day BETWEEN 1 AND 31),status TEXT NOT NULL CHECK(status IN ('P','A')),PRIMARY KEY(curriculum,semester,shift,year_month,pin,day));").map_err(|e|e.to_string())
+}
+fn valid_attendance_date(value:&str,day:i64)->bool{
+ let p:Vec<&str>=value.split('-').collect();if p.len()!=2||p[0].len()!=4||!p[0].chars().all(|c|c.is_ascii_digit()){return false;}
+ let y=match p[0].parse::<i64>(){Ok(v)=>v,Err(_)=>return false};let m=match p[1].parse::<i64>(){Ok(v) if (1..=12).contains(&v)=>v,_=>return false};
+ let max=match m{2 if y%4==0&&(y%100!=0||y%400==0)=>29,2=>28,4|6|9|11=>30,_=>31};(1..=max).contains(&day)
+}
+#[tauri::command]
+fn list_attendance_roster(app:tauri::AppHandle,curriculum:String,semester:i64,shift:String)->Result<Vec<AttendanceStudent>,String>{
+ let(db,_)=open_database(&app)?;ensure_daily_attendance(&db)?;
+ let mut st=db.prepare("SELECT r.pin,COALESCE((SELECT m.student_name FROM attendance_monthly m WHERE m.curriculum=r.curriculum AND m.semester=r.semester AND m.shift=r.shift AND UPPER(m.pin)=UPPER(r.pin) ORDER BY m.year_month DESC LIMIT 1),'') FROM attendance_roster r WHERE r.curriculum=?1 AND r.semester=?2 AND r.shift=?3 ORDER BY r.pin COLLATE NOCASE").map_err(|e|e.to_string())?;
+ let it=st.query_map(rusqlite::params![curriculum,semester,shift],|r|Ok(AttendanceStudent{pin:r.get(0)?,student_name:r.get(1)?})).map_err(|e|e.to_string())?;
+ it.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())
+}
+#[tauri::command]
+fn add_attendance_student(app:tauri::AppHandle,curriculum:String,semester:i64,shift:String,pin:String)->Result<(),String>{
+ let p=pin.trim().to_uppercase();if p.is_empty(){return Err("Enter a student PIN.".into());}if !(1..=8).contains(&semester){return Err("Semester must be from 1 to 8.".into());}
+ let(db,_)=open_database(&app)?;ensure_daily_attendance(&db)?;
+ db.execute("INSERT OR IGNORE INTO attendance_roster(curriculum,semester,shift,pin) VALUES(?1,?2,?3,?4)",rusqlite::params![curriculum,semester,shift,p]).map_err(|e|e.to_string())?;Ok(())
+}
+#[tauri::command]
+fn list_daily_attendance(app:tauri::AppHandle,curriculum:String,semester:i64,shift:String,year_month:String)->Result<Vec<DailyAttendanceRow>,String>{
+ let(db,_)=open_database(&app)?;ensure_daily_attendance(&db)?;
+ let mut st=db.prepare("SELECT pin,day,status FROM attendance_records WHERE curriculum=?1 AND semester=?2 AND shift=?3 AND year_month=?4 ORDER BY pin COLLATE NOCASE,day").map_err(|e|e.to_string())?;
+ let it=st.query_map(rusqlite::params![curriculum,semester,shift,year_month],|r|Ok(DailyAttendanceRow{pin:r.get(0)?,day:r.get(1)?,status:r.get(2)?})).map_err(|e|e.to_string())?;
+ it.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())
+}
+#[tauri::command]
+fn set_daily_attendance(app:tauri::AppHandle,curriculum:String,semester:i64,shift:String,year_month:String,pin:String,day:i64,status:Option<String>)->Result<(),String>{
+ let p=pin.trim().to_uppercase();if p.is_empty(){return Err("Student PIN is required.".into());}
+ if !(1..=8).contains(&semester)||!valid_attendance_date(&year_month,day){return Err("Choose a valid semester, month and day.".into());}
+ let st=status.unwrap_or_default().trim().to_uppercase();if !st.is_empty()&&st!="P"&&st!="A"{return Err("Attendance status must be Present or Absent.".into());}
+ let(db,_)=open_database(&app)?;ensure_daily_attendance(&db)?;let tx=db.unchecked_transaction().map_err(|e|e.to_string())?;
+ if st.is_empty(){tx.execute("DELETE FROM attendance_records WHERE curriculum=?1 AND semester=?2 AND shift=?3 AND year_month=?4 AND pin=?5 AND day=?6",rusqlite::params![curriculum,semester,shift,year_month,p,day]).map_err(|e|e.to_string())?;}
+ else{
+ tx.execute("INSERT OR IGNORE INTO attendance_roster(curriculum,semester,shift,pin) VALUES(?1,?2,?3,?4)",rusqlite::params![curriculum,semester,shift,p]).map_err(|e|e.to_string())?;
+ tx.execute("INSERT INTO attendance_records(curriculum,semester,shift,year_month,pin,day,status) VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(curriculum,semester,shift,year_month,pin,day) DO UPDATE SET status=excluded.status",rusqlite::params![curriculum,semester,shift,year_month,p,day,st]).map_err(|e|e.to_string())?;
+ }tx.commit().map_err(|e|e.to_string())
+}
+#[tauri::command]
+fn mark_attendance_day(app:tauri::AppHandle,curriculum:String,semester:i64,shift:String,year_month:String,pins:Vec<String>,day:i64,status:String)->Result<(),String>{
+ let st=status.trim().to_uppercase();if st!="P"&&st!="A"{return Err("Choose Present or Absent.".into());}
+ if !(1..=8).contains(&semester)||!valid_attendance_date(&year_month,day){return Err("Choose a valid semester, month and day.".into());}
+ let(db,_)=open_database(&app)?;ensure_daily_attendance(&db)?;let tx=db.unchecked_transaction().map_err(|e|e.to_string())?;
+ for pin in pins{let p=pin.trim().to_uppercase();if p.is_empty(){continue;}
+ tx.execute("INSERT OR IGNORE INTO attendance_roster(curriculum,semester,shift,pin) VALUES(?1,?2,?3,?4)",rusqlite::params![curriculum,semester,shift,p]).map_err(|e|e.to_string())?;
+ tx.execute("INSERT INTO attendance_records(curriculum,semester,shift,year_month,pin,day,status) VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(curriculum,semester,shift,year_month,pin,day) DO UPDATE SET status=excluded.status",rusqlite::params![curriculum,semester,shift,year_month,p,day,st]).map_err(|e|e.to_string())?;
+ }tx.commit().map_err(|e|e.to_string())
+}
+
 #[derive(Serialize)]
 struct SemesterResultRow {
  id:i64, curriculum:String, semester:i64, exam_session:String, pin:String,
@@ -200,7 +257,7 @@ fn list_auto_timetable(app:tauri::AppHandle,curriculum:Option<String>,semester:O
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![database_overview,list_admissions,save_admission,list_attendance,save_attendance,list_semester_results,list_curriculum_subjects,list_co_exams,search_question_bank,list_auto_timetable])
+        .invoke_handler(tauri::generate_handler![database_overview,list_admissions,save_admission,list_attendance,save_attendance,list_attendance_roster,add_attendance_student,list_daily_attendance,set_daily_attendance,mark_attendance_day,list_semester_results,list_curriculum_subjects,list_co_exams,search_question_bank,list_auto_timetable])
         .run(tauri::generate_context!())
         .expect("error while running Campus CMS");
 }
