@@ -185,6 +185,51 @@ fn save_admission(app:tauri::AppHandle,input:AdmissionInput)->Result<i64,String>
 }
 
 
+
+fn validate_database_file(path:&PathBuf)->Result<Connection,String>{
+ if !path.is_file(){return Err("The selected database file does not exist.".into());}
+ let db=Connection::open(path).map_err(|e|format!("Cannot open SQLite database: {e}"))?;
+ let check:String=db.query_row("PRAGMA quick_check",[],|r|r.get(0)).map_err(|e|format!("SQLite validation failed: {e}"))?;
+ if check!="ok"{return Err(format!("Database integrity check failed: {check}"));}
+ let tables:i64=db.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+ if tables==0{return Err("This file does not contain any application database tables.".into());}
+ Ok(db)
+}
+fn unique_database_path(dir:&PathBuf,prefix:&str)->Result<PathBuf,String>{
+ fs::create_dir_all(dir).map_err(|e|format!("Cannot create database directory: {e}"))?;
+ let stamp=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e|e.to_string())?.as_nanos();
+ Ok(dir.join(format!("{prefix}-{stamp}.db")))
+}
+#[tauri::command]
+fn export_database(app:tauri::AppHandle,path:String)->Result<String,String>{
+ let raw=path.trim();if raw.is_empty(){return Err("Choose an export file path.".into());}
+ let destination=PathBuf::from(raw);if !destination.is_absolute(){return Err("Use an absolute export file path.".into());}
+ if destination.exists(){return Err("The export destination already exists. Choose a new filename to avoid overwriting data.".into());}
+ let parent=destination.parent().ok_or("The export path has no parent directory.")?;
+ if !parent.is_dir(){return Err("The export folder does not exist.".into());}
+ let (db,source)=open_database(&app)?;
+ if destination==source{return Err("Choose a different file from the active database.".into());}
+ let escaped=destination.to_string_lossy().replace('\\'', "''");
+ db.execute(&format!("VACUUM INTO '{escaped}'"),[]).map_err(|e|format!("Database export failed: {e}"))?;
+ Ok(destination.display().to_string())
+}
+#[tauri::command]
+fn import_database(app:tauri::AppHandle,path:String)->Result<String,String>{
+ let raw=path.trim();if raw.is_empty(){return Err("Choose a database file to import.".into());}
+ let source=PathBuf::from(raw);if !source.is_absolute(){return Err("Use an absolute path to the SQLite file.".into());}
+ let source=source.canonicalize().map_err(|e|format!("Cannot access selected database: {e}"))?;
+ let imported=validate_database_file(&source)?;
+ let app_data=app.path().app_data_dir().map_err(|e|e.to_string())?;
+ let destination=unique_database_path(&app_data,"cms-imported")?;
+ let escaped=destination.to_string_lossy().replace('\\'', "''");
+ imported.execute(&format!("VACUUM INTO '{escaped}'"),[]).map_err(|e|format!("Could not create imported database copy: {e}"))?;
+ drop(imported);
+ let mut saved=read_settings(&app)?;
+ saved.database_path=Some(destination.to_string_lossy().into_owned());
+ if let Err(e)=write_settings(&app,&saved){let _=fs::remove_file(&destination);return Err(e);}
+ Ok(destination.display().to_string())
+}
+
 #[derive(Serialize)]
 struct AttendanceRow{pin:String,student_name:String,working_days:f64,present_days:f64,absent_days:f64,percentage:Option<f64>}
 #[derive(Deserialize)]
@@ -322,7 +367,7 @@ fn list_auto_timetable(app:tauri::AppHandle,curriculum:Option<String>,semester:O
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![database_overview,get_app_settings,set_database_path,set_app_theme,list_admissions,save_admission,list_attendance,save_attendance,list_attendance_roster,add_attendance_student,list_daily_attendance,set_daily_attendance,mark_attendance_day,list_semester_results,list_curriculum_subjects,list_co_exams,search_question_bank,list_auto_timetable])
+        .invoke_handler(tauri::generate_handler![database_overview,get_app_settings,set_database_path,set_app_theme,export_database,import_database,list_admissions,save_admission,list_attendance,save_attendance,list_attendance_roster,add_attendance_student,list_daily_attendance,set_daily_attendance,mark_attendance_day,list_semester_results,list_curriculum_subjects,list_co_exams,search_question_bank,list_auto_timetable])
         .run(tauri::generate_context!())
         .expect("error while running Campus CMS");
 }
