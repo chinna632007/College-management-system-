@@ -1,52 +1,54 @@
 # React / Tauri migration
 
-The frontend directory contains the new React + TypeScript interface and Tauri 2 shell.
-The legacy PySide6 application and Python domain modules are intentionally retained
-while module workflows are migrated. This avoids discarding tested business rules or
-changing the existing SQLite database during the visual redesign.
+The React + TypeScript frontend runs inside the Tauri 2 shell. The dashboard now queries
+SQLite through a Rust Tauri command (`database_overview`) and no longer needs the Python
+FastAPI bridge to display database status or aggregate counts.
 
-## Run the React interface
+## Current migration status
+
+This is an in-progress migration, not feature parity yet.
+
+- Dashboard: React UI + native Rust/SQLite overview.
+- Android layout: viewport uses safe-area-aware spacing for the camera cutout/status area
+  and the bottom system navigation area.
+- Admissions, attendance, semester marks, CO marks, curriculum, question papers and
+  timetable: their existing Python implementations remain the source of truth until each
+  workflow is ported and tested in Rust/React.
+- Existing SQLite files are retained; desktop development opens the project `cms.db`
+  when present. Installed desktop builds migrate an adjacent `cms.db` into the app data
+  directory on first launch. Android stores its database in the app-private data folder.
+
+Do not delete the legacy Python code or original database until each module has a tested
+replacement and a verified data migration path.
+
+## Run the frontend
 
     cd frontend
     npm install
     npm run dev
 
-## Run the read-only local API bridge
-
-From the repository root, in another terminal:
-
-    python -m pip install -r api/requirements.txt
-    uvicorn api.app:app --host 127.0.0.1 --port 8765
-
-The dashboard reads aggregate table counts from the existing SQLite database. The API
-does not return student/staff personal data and currently exposes only health and overview
-endpoints. Module screens are migration placeholders; the original workflows are not yet
-wired into React.
-
-## Desktop builds
-
-Install the Tauri 2 prerequisites for your operating system, then run:
+For Tauri desktop development:
 
     cd frontend
-    npm install
+    npm run tauri:dev
+
+## Build
+
+    cd frontend
     npm run tauri:build
 
-## Android build
+Android requires Android Studio / SDK, NDK, Java 17+, Rust Android targets and cargo-ndk.
+The GitHub Actions workflow builds Windows, Linux and Android artifacts in parallel.
 
-Install Android Studio / Android SDK, Android NDK, Java 17+, Rust Android targets and
-cargo-ndk. Then run:
+## Next migration stages
 
-    cd frontend
-    npm install
-    npx tauri android init
-    npx tauri android build --apk
-
-The Android app needs an API URL reachable from the phone. 127.0.0.1 on Android refers
-to the phone itself, not the computer hosting the database. Set VITE_API_URL to the
-reachable server URL at build time when using a remote/LAN API.
-
-## CI artifacts
-
-The cross-platform workflow builds Windows, Linux and Android preview packages and
-uploads them as GitHub Actions artifacts. These are build artifacts, not signed store
-releases. Android publishing/signing and production API hosting are separate tasks.
+1. Port admissions history validation, Excel import/export and seat tracking to Rust and
+   implement the complete React admissions workflow.
+2. Port attendance spreadsheet parsing and monthly summaries.
+3. Port semester-results PDF parsing, filtering and CSV export.
+4. Port CO marks entry, validation, totals and exports.
+5. Port curriculum catalog and syllabus management.
+6. Port question-bank selection, paper generation and PDF export.
+7. Port timetable assignment, conflict validation and automatic scheduling.
+8. Run parity tests against the Python test suite and verify existing database files
+   before removing Python from the application.
