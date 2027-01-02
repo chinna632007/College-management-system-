@@ -37,6 +37,22 @@ Month & Year OCTOBER 2025
         self.assertEqual(parsed[0].pin, "23010-CM-001")
         self.assertEqual(parsed[0].name, "STUDENT ONE")
         self.assertEqual(parsed[0].subjects[0].total, 100.0)
+        self.assertEqual(parsed[0].subjects[0].external, 75.0)
+        self.assertEqual(parsed[0].subjects[0].internal, 25.0)
+
+    def test_parse_subject_row_wrapped_across_lines(self):
+        text = """DIPLOMA C-23
+PIN 23010-CM-001
+Name STUDENT ONE
+Month & Year OCTOBER 2025
+CM-401 75 25
+100 10 4 A P
+"""
+        parsed = parse_results_text(text, "wrapped.pdf")
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(len(parsed[0].subjects), 1)
+        self.assertEqual(parsed[0].subjects[0].paper_code, "CM-401")
+        self.assertEqual(parsed[0].subjects[0].total, 100.0)
 
     def test_map_marks_by_subject_code_suffix(self):
         student = StudentResult(
@@ -71,6 +87,8 @@ Month & Year OCTOBER 2025
             self.assertIn("CM-401", headers)
             self.assertIn("CM-402", headers)
             self.assertEqual(values[headers.index("CM-401")], 100.0)
+            self.assertEqual(values[headers.index("CM-401 External")], 75.0)
+            self.assertEqual(values[headers.index("CM-401 Internal")], 25.0)
             self.assertEqual(values[headers.index("CM-402")], "")
             workbook.close()
 
