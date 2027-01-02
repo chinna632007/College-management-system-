@@ -33,14 +33,16 @@ _PIN_RE = re.compile(r"\bPIN\s+([0-9]{5}-?[A-Z]{2,4}-?[0-9]{3})\b", re.I)
 _CURRICULUM_RE = re.compile(r"\bDIPLOMA\s+(C-?\d{2})\b", re.I)
 _NAME_RE = re.compile(r"^Name\s+(.+)$", re.I | re.M)
 _MONTH_RE = re.compile(r"Month\s*\n?\s*&\s*Year\s+(.+)$", re.I | re.M)
+# SBTET PDF text extraction sometimes wraps a subject row over two lines.
+# This expression therefore accepts any whitespace between the row fields.
 _SUBJECT_RE = re.compile(
-    r"^(?P<code>(?:[A-Z]{2,4}-)?\d{3})\s+"
+    r"(?<![A-Z0-9])(?P<code>(?:[A-Z]{2,4}-)?\d{3})\s+"
     r"(?P<ext>\d+(?:\.\d+)?|AB|A|-)\s+"
     r"(?P<int>\d+(?:\.\d+)?|AB|A|-)\s+"
     r"(?P<total>\d+(?:\.\d+)?|AB|A|-)\s+"
     r"(?P<gp>\d+(?:\.\d+)?|-)\s+"
     r"(?P<credits>\d+(?:\.\d+)?|-)\s+"
-    r"(?P<grade>[A-Z][+-]?|-)\s+(?P<result>[A-Z]+|-)\s*$",
+    r"(?P<grade>[A-Z][+-]?|-)\s+(?P<result>[A-Z]+|-)\b",
     re.I,
 )
 
@@ -82,10 +84,7 @@ def parse_results_text(text: str, source_file: str = "") -> list[StudentResult]:
         month = _MONTH_RE.search(block)
         session = " ".join(month.group(1).split()) if month else default_session
         subjects: list[SubjectMark] = []
-        for line in block.splitlines():
-            match = _SUBJECT_RE.match(line.strip())
-            if not match:
-                continue
+        for match in _SUBJECT_RE.finditer(block):
             subjects.append(SubjectMark(
                 paper_code=match.group("code").upper(),
                 external=_number(match.group("ext")),
@@ -161,6 +160,7 @@ def map_student_marks(
     warnings: list[str] = []
     for student in results:
         marks: dict[str, object] = {}
+        mark_details: dict[str, dict[str, object]] = {}
         for paper in student.subjects:
             suffix = subject_suffix(paper.paper_code)
             subject = by_suffix.get(suffix)
@@ -172,12 +172,18 @@ def map_student_marks(
             marks[subject.code] = (
                 paper.total if paper.total is not None else (paper.raw_total or None)
             )
+            mark_details[subject.code] = {
+                "external": paper.external,
+                "internal": paper.internal,
+                "total": paper.total if paper.total is not None else (paper.raw_total or None),
+            }
         rows.append({
             "pin": student.pin,
             "name": student.name,
             "exam_session": student.exam_session,
             "source_file": student.source_file,
             "marks": marks,
+            "mark_details": mark_details,
         })
     return rows, warnings
 
@@ -191,7 +197,7 @@ def export_results_xlsx(
     shift: str,
     exam_type: str,
 ) -> Path:
-    """Write one student per row and one curriculum subject code per marks column."""
+    """Write student rows with external, internal and total marks per subject."""
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
@@ -202,15 +208,25 @@ def export_results_xlsx(
     sheet = workbook.active
     sheet.title = "Semester Results"
     headers = ["Curriculum", "Semester", "Shift", "Exam Type", "PIN", "Student Name"]
-    headers.extend(subject.code for subject in subject_list)
+    for subject in subject_list:
+        headers.extend([
+            f"{subject.code} External",
+            f"{subject.code} Internal",
+            subject.code,
+        ])
     headers.extend(["Exam Session", "Source PDF"])
     sheet.append(headers)
     for row in rows:
-        values = [
-            curriculum, semester, shift, exam_type, row["pin"], row["name"],
-        ]
-        marks = row["marks"]
-        values.extend(marks.get(subject.code, "") for subject in subject_list)
+        values = [curriculum, semester, shift, exam_type, row["pin"], row["name"]]
+        details = row.get("mark_details", {})
+        marks = row.get("marks", {})
+        for subject in subject_list:
+            detail = details.get(subject.code, {}) if isinstance(details, dict) else {}
+            values.extend([
+                detail.get("external", ""),
+                detail.get("internal", ""),
+                marks.get(subject.code, ""),
+            ])
         values.extend([row["exam_session"], row["source_file"]])
         sheet.append(values)
 
