@@ -207,14 +207,27 @@ class SemesterMarksPage(QWidget):
             )
             return
         self.result_rows, warnings = map_student_marks(results, self.subjects)
-        headers = ["PIN", "Student Name"] + [subject.code for subject in self.subjects]
+        headers = ["PIN", "Student Name"]
+        for subject in self.subjects:
+            headers.extend([
+                f"{subject.code} External",
+                f"{subject.code} Internal",
+                f"{subject.code} Total",
+            ])
         self.table.clear()
         self.table.setColumnCount(len(headers))
         self.table.setHorizontalHeaderLabels(headers)
         self.table.setRowCount(len(self.result_rows))
         for row_index, row in enumerate(self.result_rows):
             values = [row["pin"], row["name"]]
-            values.extend(row["marks"].get(subject.code, "") for subject in self.subjects)
+            details = row.get("mark_details", {})
+            for subject in self.subjects:
+                detail = details.get(subject.code, {})
+                values.extend([
+                    detail.get("external", ""),
+                    detail.get("internal", ""),
+                    row["marks"].get(subject.code, ""),
+                ])
             for column_index, value in enumerate(values):
                 self.table.setItem(row_index, column_index, QTableWidgetItem(str(value)))
         self.export_button.setEnabled(bool(self.result_rows))
