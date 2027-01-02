@@ -42,7 +42,7 @@ _SUBJECT_RE = re.compile(
     r"(?P<total>\d+(?:\.\d+)?|AB|A|-)\s+"
     r"(?P<gp>\d+(?:\.\d+)?|-)\s+"
     r"(?P<credits>\d+(?:\.\d+)?|-)\s+"
-    r"(?P<grade>[A-Z][+-]?|-)\s+(?P<result>[A-Z]+|-)\b",
+    r"(?P<grade>[A-Z][+-]?|-)\s+(?P<result>[A-Z]+|-)(?![A-Z])",
     re.I,
 )
 
