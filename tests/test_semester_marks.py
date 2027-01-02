@@ -1,7 +1,16 @@
+import tempfile
 import unittest
+from pathlib import Path
+
+from openpyxl import load_workbook
 
 from semester_marks.store import (
-    StudentResult, SubjectMark, map_student_marks, parse_results_text, subject_suffix,
+    StudentResult,
+    SubjectMark,
+    export_results_xlsx,
+    map_student_marks,
+    parse_results_text,
+    subject_suffix,
 )
 
 
@@ -35,10 +44,35 @@ Month & Year OCTOBER 2025
             exam_session="OCT 2025",
             subjects=(SubjectMark("401", 75, 25, 100, "100"),),
         )
-        rows, warnings = map_student_marks([student], [Subject("CM-401"), Subject("CM-402")])
+        rows, warnings = map_student_marks(
+            [student], [Subject("CM-401"), Subject("CM-402")]
+        )
         self.assertFalse(warnings)
         self.assertEqual(rows[0]["marks"]["CM-401"], 100.0)
         self.assertNotIn("CM-402", rows[0]["marks"])
+
+    def test_export_creates_subject_code_columns(self):
+        student = StudentResult(
+            curriculum="C23", pin="23010-CM-001", name="STUDENT ONE",
+            exam_session="OCT 2025",
+            subjects=(SubjectMark("401", 75, 25, 100, "100"),),
+        )
+        subjects = [Subject("CM-401"), Subject("CM-402")]
+        rows, _ = map_student_marks([student], subjects)
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "results.xlsx"
+            export_results_xlsx(
+                target, rows, subjects, "C23", 4, "Shift 1", "Regular"
+            )
+            workbook = load_workbook(target, read_only=True)
+            sheet = workbook["Semester Results"]
+            headers = [cell.value for cell in sheet[1]]
+            values = [cell.value for cell in sheet[2]]
+            self.assertIn("CM-401", headers)
+            self.assertIn("CM-402", headers)
+            self.assertEqual(values[headers.index("CM-401")], 100.0)
+            self.assertEqual(values[headers.index("CM-402")], "")
+            workbook.close()
 
 
 if __name__ == "__main__":
