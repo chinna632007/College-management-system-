@@ -54,6 +54,7 @@ from question_paper import (
     list_subject_chapters,
     produce_paper,
 )
+from semester_marks.page import SemesterMarksPage
 
 log = logging.getLogger(__name__)
 
@@ -1577,7 +1578,10 @@ class CMSWindow(QMainWindow):
         self.pages["timetable"] = TimetablePage(self.service)
         self.pages["question_paper"] = QuestionPaperPage()
         for key, _, _ in MODULES[3:]:
-            self.pages[key] = PlaceholderPage(key)
+            if key == "semester_marks":
+                self.pages[key] = SemesterMarksPage()
+            else:
+                self.pages[key] = PlaceholderPage(key)
         for page in self.pages.values():
             page.setObjectName("PageSurface")
             page.setAutoFillBackground(True)
