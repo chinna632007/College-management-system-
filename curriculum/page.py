@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QSignalBlocker
+from PySide6.QtCore import Qt, QSignalBlocker, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -47,21 +47,22 @@ def _field_label(text: str, buddy: QWidget | None = None) -> QLabel:
     return label
 
 
-def _setup_table(headers: list[str], stretch_cols: tuple[int, ...] = ()) -> QTableWidget:
+def _setup_table(headers: list[str]) -> QTableWidget:
     table = QTableWidget(0, len(headers))
     table.setHorizontalHeaderLabels(headers)
     table.setSelectionBehavior(QAbstractItemView.SelectRows)
     table.setSelectionMode(QAbstractItemView.SingleSelection)
     table.setEditTriggers(QAbstractItemView.NoEditTriggers)
     table.setAlternatingRowColors(True)
+    table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+    table.setMinimumHeight(360)
     table.verticalHeader().setVisible(False)
+    table.verticalHeader().setDefaultSectionSize(34)
     header = table.horizontalHeader()
     header.setStretchLastSection(False)
+    header.setMinimumSectionSize(52)
     for col in range(len(headers)):
-        header.setSectionResizeMode(
-            col,
-            QHeaderView.Stretch if col in stretch_cols else QHeaderView.ResizeToContents,
-        )
+        header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
     return table
 
 
@@ -612,6 +613,8 @@ class _ExamSyllabusDialog(QDialog):
 class CurriculumPage(QWidget):
     """Tabbed master-data workspace for curriculums, subjects, exams, syllabus, and exam syllabus."""
 
+    data_changed = Signal()
+
     def __init__(self, store: CurriculumStore | None = None, parent: QWidget | None = None):
         super().__init__(parent)
         self.store = store or CurriculumStore()
@@ -670,8 +673,7 @@ class CurriculumPage(QWidget):
         box.addLayout(bar)
 
         self.curr_table = _setup_table(
-            ["Curriculum", "Start Year", "Subjects", "Exam Types", "Topics", "Exam Syllabus"],
-            stretch_cols=(0,),
+            ["Curriculum", "Year", "Subjects", "Exams", "Topics", "Syllabus"]
         )
         self.curr_table.doubleClicked.connect(self._edit_curriculum)
         bind_row_context_menu(
@@ -713,8 +715,7 @@ class CurriculumPage(QWidget):
         box.addLayout(bar)
 
         self.subj_table = _setup_table(
-            ["Curriculum", "Code", "Subject Name", "Sem", "Course Name", "Language", "Weekly Periods"],
-            stretch_cols=(2, 4),
+            ["Curr", "Code", "Subject", "Sem", "Course", "Lang", "Periods"]
         )
         self.subj_table.doubleClicked.connect(self._edit_subject)
         bind_row_context_menu(
@@ -753,8 +754,7 @@ class CurriculumPage(QWidget):
         box.addLayout(bar)
 
         self.exam_table = _setup_table(
-            ["ID", "Curriculum", "Semester", "Exam Name", "Max Marks"],
-            stretch_cols=(3,),
+            ["ID", "Curr", "Sem", "Exam", "Marks"]
         )
         self.exam_table.doubleClicked.connect(self._edit_exam_type)
         bind_row_context_menu(
@@ -799,8 +799,7 @@ class CurriculumPage(QWidget):
         box.addLayout(bar)
 
         self.topic_table = _setup_table(
-            ["ID", "Index", "Code", "Type", "CO", "Parent Code", "Parent ID", "Title", "Order", "Page"],
-            stretch_cols=(7,),
+            ["ID", "Index", "Code", "Type", "CO", "Parent", "P.ID", "Title", "Order", "Pg"]
         )
         self.topic_table.doubleClicked.connect(self._edit_topic)
         bind_row_context_menu(
@@ -835,8 +834,7 @@ class CurriculumPage(QWidget):
         box.addLayout(bar)
 
         self.es_table = _setup_table(
-            ["Curr", "Subject", "Sem", "Exam", "Scope", "LO Start", "LO End", "Chapters", "Topics Summary", "Page"],
-            stretch_cols=(4, 8),
+            ["Curr", "Subject", "Sem", "Exam", "Scope", "LO From", "LO To", "Ch.", "Summary", "Pg"]
         )
         self.es_table.doubleClicked.connect(self._edit_exam_syllabus)
         bind_row_context_menu(
@@ -1004,16 +1002,20 @@ class CurriculumPage(QWidget):
             return items[row]
         return None
 
+    def _notify_changed(self) -> None:
+        self.refresh()
+        self.data_changed.emit()
+
     def _add_curriculum(self) -> None:
         if _CurriculumDialog(self, self.store).exec() == QDialog.Accepted:
-            self.refresh()
+            self._notify_changed()
 
     def _edit_curriculum(self) -> None:
         rec = self._selected(self.curr_table, self._curriculums)
         if not rec:
             return
         if _CurriculumDialog(self, self.store, rec).exec() == QDialog.Accepted:
-            self.refresh()
+            self._notify_changed()
 
     def _delete_curriculum(self) -> None:
         rec = self._selected(self.curr_table, self._curriculums)
@@ -1029,7 +1031,7 @@ class CurriculumPage(QWidget):
         except ValueError as exc:
             QMessageBox.warning(self, "Could not delete curriculum", str(exc))
             return
-        self.refresh()
+        self._notify_changed()
 
     def _add_subject(self) -> None:
         if not self._curriculums:
@@ -1037,14 +1039,14 @@ class CurriculumPage(QWidget):
             return
         default_curr = self.subj_curr_filter.currentData() or self._curriculums[0].curriculum
         if _SubjectDialog(self, self.store, self._curriculum_names(), default_curr).exec() == QDialog.Accepted:
-            self.refresh()
+            self._notify_changed()
 
     def _edit_subject(self) -> None:
         rec = self._selected(self.subj_table, self._subjects)
         if not rec:
             return
         if _SubjectDialog(self, self.store, self._curriculum_names(), rec.curriculum, rec).exec() == QDialog.Accepted:
-            self.refresh()
+            self._notify_changed()
 
     def _delete_subject(self) -> None:
         rec = self._selected(self.subj_table, self._subjects)
@@ -1060,7 +1062,7 @@ class CurriculumPage(QWidget):
         except ValueError as exc:
             QMessageBox.warning(self, "Could not delete subject", str(exc))
             return
-        self.refresh()
+        self._notify_changed()
 
     def _add_exam_type(self) -> None:
         if not self._curriculums:
@@ -1068,14 +1070,14 @@ class CurriculumPage(QWidget):
             return
         default_curr = self.exam_curr_filter.currentData() or self._curriculums[0].curriculum
         if _ExamTypeDialog(self, self.store, self._curriculum_names(), default_curr).exec() == QDialog.Accepted:
-            self.refresh()
+            self._notify_changed()
 
     def _edit_exam_type(self) -> None:
         rec = self._selected(self.exam_table, self._exam_types)
         if not rec:
             return
         if _ExamTypeDialog(self, self.store, self._curriculum_names(), rec.curriculum, rec).exec() == QDialog.Accepted:
-            self.refresh()
+            self._notify_changed()
 
     def _delete_exam_type(self) -> None:
         rec = self._selected(self.exam_table, self._exam_types)
@@ -1091,7 +1093,7 @@ class CurriculumPage(QWidget):
         except ValueError as exc:
             QMessageBox.warning(self, "Could not delete exam type", str(exc))
             return
-        self.refresh()
+        self._notify_changed()
 
     def _add_topic(self) -> None:
         if not self._curriculums:
@@ -1100,14 +1102,14 @@ class CurriculumPage(QWidget):
         default_curr = self.topic_curr_filter.currentData() or self._curriculums[0].curriculum
         default_subj = self.topic_subj_filter.currentData() or ""
         if _TopicDialog(self, self.store, self._curriculum_names(), default_curr, default_subj).exec() == QDialog.Accepted:
-            self.refresh()
+            self._notify_changed()
 
     def _edit_topic(self) -> None:
         rec = self._selected(self.topic_table, self._topics)
         if not rec:
             return
         if _TopicDialog(self, self.store, self._curriculum_names(), rec.curriculum, rec.subject_code, rec).exec() == QDialog.Accepted:
-            self.refresh()
+            self._notify_changed()
 
     def _delete_topic(self) -> None:
         rec = self._selected(self.topic_table, self._topics)
@@ -1123,7 +1125,7 @@ class CurriculumPage(QWidget):
         except ValueError as exc:
             QMessageBox.warning(self, "Could not delete topic", str(exc))
             return
-        self.refresh()
+        self._notify_changed()
 
     def _add_exam_syllabus(self) -> None:
         if not self._curriculums:
@@ -1132,14 +1134,14 @@ class CurriculumPage(QWidget):
         default_curr = self.es_curr_filter.currentData() or self._curriculums[0].curriculum
         default_subj = self.es_subj_filter.currentData() or ""
         if _ExamSyllabusDialog(self, self.store, self._curriculum_names(), default_curr, default_subj).exec() == QDialog.Accepted:
-            self.refresh()
+            self._notify_changed()
 
     def _edit_exam_syllabus(self) -> None:
         rec = self._selected(self.es_table, self._exam_syllabus)
         if not rec:
             return
         if _ExamSyllabusDialog(self, self.store, self._curriculum_names(), rec.curriculum, rec.subject_code, rec).exec() == QDialog.Accepted:
-            self.refresh()
+            self._notify_changed()
 
     def _delete_exam_syllabus(self) -> None:
         rec = self._selected(self.es_table, self._exam_syllabus)
@@ -1155,4 +1157,4 @@ class CurriculumPage(QWidget):
         except ValueError as exc:
             QMessageBox.warning(self, "Could not delete exam syllabus", str(exc))
             return
-        self.refresh()
+        self._notify_changed()

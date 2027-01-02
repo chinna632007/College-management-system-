@@ -95,12 +95,11 @@ class CurriculumStore:
     """Thread-safe per-call SQLite store for all curriculum master tables."""
 
     def __init__(self) -> None:
-        with closing(self._connect()):
-            pass
+        with closing(get_connection()) as conn:
+            ensure_master_tables(conn)
 
     def _connect(self) -> sqlite3.Connection:
         conn = get_connection()
-        ensure_master_tables(conn)
         conn.execute("PRAGMA foreign_keys = ON")
         return conn
 

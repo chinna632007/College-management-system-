@@ -64,6 +64,13 @@ class TestCurriculumStore(unittest.TestCase):
         self.store.delete_curriculum("C29")
         self.assertNotIn("C29", [c.curriculum for c in self.store.list_curriculums()])
 
+        # Deleting a seeded default curriculum (C20) must persist after refresh.
+        self.assertIn("C20", [c.curriculum for c in self.store.list_curriculums()])
+        self.store.delete_curriculum("C20")
+        self.assertNotIn("C20", [c.curriculum for c in self.store.list_curriculums()])
+        fresh_store = CurriculumStore()
+        self.assertNotIn("C20", [c.curriculum for c in fresh_store.list_curriculums()])
+
     def test_subject_exam_topic_and_exam_syllabus_crud(self):
         self.store.add_curriculum("C30", 2030)
         self.store.add_subject(
@@ -191,3 +198,32 @@ class TestCurriculumStore(unittest.TestCase):
             self.assertGreaterEqual(page.subj_table.rowCount(), 39)
         finally:
             page.close()
+
+    def test_curriculum_changes_sync_to_all_module_dropdowns(self):
+        from qt_app import CMSWindow, apply_theme
+        from timetable.service import TimetableService
+
+        app = QApplication.instance() or QApplication([])
+        apply_theme(app)
+        window = CMSWindow(TimetableService())
+        try:
+            self.store.delete_curriculum("C20")
+            self.store.add_curriculum("C29", 2029)
+            window.pages["curriculum"].refresh()
+            window.pages["curriculum"].data_changed.emit()
+
+            combos = {
+                "timetable.assign_curriculum": window.pages["timetable"].assign_curriculum,
+                "timetable.tt_curriculum": window.pages["timetable"].tt_curriculum,
+                "question_paper.curriculum": window.pages["question_paper"].curriculum,
+                "co_entry.year": window.pages["co_entry"].year,
+                "semester_marks.curriculum_filter": window.pages["semester_marks"].curriculum_filter,
+                "attendance.curriculum": window.pages["attendance"].curriculum,
+            }
+            for name, combo in combos.items():
+                values = [combo.itemData(i) for i in range(combo.count())]
+                with self.subTest(combo=name):
+                    self.assertNotIn("C20", values)
+                    self.assertIn("C29", values)
+        finally:
+            window.close()

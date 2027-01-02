@@ -224,10 +224,13 @@ def ensure_master_tables(conn: sqlite3.Connection | None = None) -> None:
             connection.execute(
                 "ALTER TABLE subjects ADD COLUMN weekly_periods INTEGER NOT NULL DEFAULT 4"
             )
-        connection.executemany(
-            "INSERT OR IGNORE INTO curriculums (curriculum, start_year) VALUES (?, ?)",
-            [("C20", 2020), ("C23", 2023), ("C26", 2026)],
-        )
+        # Seed default curriculums only on a fresh/empty table so user deletions stick.
+        curr_count = connection.execute("SELECT COUNT(*) FROM curriculums").fetchone()[0]
+        if curr_count == 0:
+            connection.executemany(
+                "INSERT OR IGNORE INTO curriculums (curriculum, start_year) VALUES (?, ?)",
+                [("C20", 2020), ("C23", 2023), ("C26", 2026)],
+            )
         connection.executemany(
             "INSERT OR IGNORE INTO staff (staff_id, name) VALUES (?, ?)",
             [
@@ -240,25 +243,32 @@ def ensure_master_tables(conn: sqlite3.Connection | None = None) -> None:
         )
 
         # C-23 exam types: 3 mids for 1st year, 2 mids for semesters 3-5, plus End Exam.
-        c23_exams = [
-            ("C23", 1, "Mid 1", 40.0),
-            ("C23", 1, "Mid 2", 40.0),
-            ("C23", 1, "Mid 3", 40.0),
-            ("C23", 1, "End Exam", 80.0),
-        ]
-        for sem in (3, 4, 5):
-            c23_exams.extend([
-                ("C23", sem, "Mid 1", 40.0),
-                ("C23", sem, "Mid 2", 40.0),
-                ("C23", sem, "End Exam", 80.0),
-            ])
-        connection.executemany(
-            """
-            INSERT OR IGNORE INTO exam_types (curriculum, semester, exam_name, max_marks)
-            VALUES (?, ?, ?, ?)
-            """,
-            c23_exams,
-        )
+        has_c23 = connection.execute(
+            "SELECT 1 FROM curriculums WHERE curriculum = 'C23'"
+        ).fetchone()
+        has_c23_exams = connection.execute(
+            "SELECT 1 FROM exam_types WHERE curriculum = 'C23' LIMIT 1"
+        ).fetchone()
+        if has_c23 and not has_c23_exams:
+            c23_exams = [
+                ("C23", 1, "Mid 1", 40.0),
+                ("C23", 1, "Mid 2", 40.0),
+                ("C23", 1, "Mid 3", 40.0),
+                ("C23", 1, "End Exam", 80.0),
+            ]
+            for sem in (3, 4, 5):
+                c23_exams.extend([
+                    ("C23", sem, "Mid 1", 40.0),
+                    ("C23", sem, "Mid 2", 40.0),
+                    ("C23", sem, "End Exam", 80.0),
+                ])
+            connection.executemany(
+                """
+                INSERT OR IGNORE INTO exam_types (curriculum, semester, exam_name, max_marks)
+                VALUES (?, ?, ?, ?)
+                """,
+                c23_exams,
+            )
 
         _seed_c26_subjects(connection)
         _populate_unified_question_bank(connection)
@@ -326,9 +336,16 @@ def _seed_c26_subjects(connection: sqlite3.Connection) -> None:
     }
     if "curriculums" not in tables or "subjects" not in tables:
         return
-    connection.execute(
-        "INSERT OR IGNORE INTO curriculums (curriculum, start_year) VALUES ('C26', 2026)"
-    )
+    has_c26 = connection.execute(
+        "SELECT 1 FROM curriculums WHERE curriculum = 'C26'"
+    ).fetchone()
+    if not has_c26:
+        return
+    has_c26_subjects = connection.execute(
+        "SELECT 1 FROM subjects WHERE curriculum = 'C26' LIMIT 1"
+    ).fetchone()
+    if has_c26_subjects:
+        return
     connection.executemany(
         """
         INSERT OR IGNORE INTO subjects (

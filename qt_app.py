@@ -383,6 +383,31 @@ def _restore_combo_data(combo: QComboBox, value) -> bool:
     return False
 
 
+def _sync_curriculum_combo(
+    combo: QComboBox, include_all: bool = False, code_only: bool = False
+) -> None:
+    """Refresh a curriculum dropdown directly from SQLite while preserving selection."""
+    previous = combo.currentData()
+    previous_text = combo.currentText()
+    rows = list_curriculums()
+    combo.blockSignals(True)
+    try:
+        combo.clear()
+        if include_all:
+            combo.addItem("All curriculums", None)
+        for code, start_year in rows:
+            label = code if code_only else f"{code} ({start_year})"
+            combo.addItem(label, code)
+        if previous is not None and _restore_combo_data(combo, previous):
+            pass
+        elif previous_text and combo.findText(previous_text) >= 0:
+            combo.setCurrentText(previous_text)
+        elif combo.count() > 0:
+            combo.setCurrentIndex(0)
+    finally:
+        combo.blockSignals(False)
+
+
 def _semester_label(semester: int) -> str:
     suffix = "th" if 10 <= semester % 100 <= 20 else {
         1: "st",
@@ -998,9 +1023,9 @@ class TimetablePage(QWidget):
         self.staff_table = self._table(["Staff ID", "Name", "Max periods/day", "Assigned subjects", "Allocated periods"])
         header = self.staff_table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(3, QHeaderView.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         self.staff_table.cellDoubleClicked.connect(lambda row, _col: self._view_faculty_periods(row))
         bind_row_context_menu(
@@ -1088,7 +1113,7 @@ class TimetablePage(QWidget):
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(3, QHeaderView.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         self.assign_table.itemChanged.connect(self._on_assign_item_changed)
@@ -1573,6 +1598,11 @@ class TimetablePage(QWidget):
             self._populate_staff_table(self._staff_subjects_map)
         self._reload_tt_targets()
 
+    def refresh_curriculums(self) -> None:
+        _sync_curriculum_combo(self.assign_curriculum)
+        _sync_curriculum_combo(self.tt_curriculum)
+        self.refresh()
+
     def _reload_tt_targets(self, *_args) -> None:
         mode = self.tt_view_mode.currentText()
         curr = str(self.tt_curriculum.currentData() or "C23")
@@ -1926,6 +1956,11 @@ class QuestionPaperPage(QWidget):
         self.difficulty.currentIndexChanged.connect(self._refresh_selection_summary)
         self.programming.stateChanged.connect(self._refresh_selection_summary)
 
+        self._curriculum_changed()
+
+    def refresh_curriculums(self) -> None:
+        self.subject_catalog = list_master_subjects()
+        _sync_curriculum_combo(self.curriculum)
         self._curriculum_changed()
 
     def _curriculum_changed(self, *_args):
@@ -2660,7 +2695,7 @@ class COMarksEntryPage(QWidget):
         r_header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         r_header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         r_header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        r_header.setSectionResizeMode(3, QHeaderView.Stretch)
+        r_header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         r_header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         r_header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         self.recorded_table.cellDoubleClicked.connect(
@@ -2719,8 +2754,7 @@ class COMarksEntryPage(QWidget):
         ctx_grid.setVerticalSpacing(4)
 
         self.year = SymbolComboBox()
-        self.year.addItems(["C-23", "C-26"])
-        self.year.setCurrentText("C-23")
+        _sync_curriculum_combo(self.year, code_only=True)
         self.curriculum = self.year
 
         self.semester = SymbolComboBox()
@@ -2956,7 +2990,12 @@ class COMarksEntryPage(QWidget):
     @staticmethod
     def _curriculum_code(label: str) -> str:
         cleaned = label.strip().upper().replace("-", "")
-        return cleaned if cleaned in ("C20", "C23", "C26") else "C23"
+        return cleaned or "C23"
+
+    def refresh_curriculums(self) -> None:
+        self.subject_catalog = list_master_subjects()
+        _sync_curriculum_combo(self.year, code_only=True)
+        self._curriculum_changed()
 
     def _curriculum_changed(self, *_args):
         curr_code = self._curriculum_code(self.year.currentText())
@@ -3758,7 +3797,7 @@ class SemesterMarksPage(QWidget):
         self.results_table.setMinimumHeight(280)
         hdr = self.results_table.horizontalHeader()
         hdr.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(1, QHeaderView.Stretch)
+        hdr.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(4, QHeaderView.ResizeToContents)
@@ -4160,7 +4199,7 @@ class AttendancePage(QWidget):
         self.att_table.setMinimumHeight(280)
         t_hdr = self.att_table.horizontalHeader()
         t_hdr.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        t_hdr.setSectionResizeMode(1, QHeaderView.Stretch)
+        t_hdr.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         for col in range(2, 7):
             t_hdr.setSectionResizeMode(col, QHeaderView.ResizeToContents)
         self.att_table.cellChanged.connect(self._on_cell_changed)
@@ -4226,6 +4265,10 @@ class AttendancePage(QWidget):
         if not (curr and sem and shift and re.match(r"^\d{4}-(0[1-9]|1[0-2])$", ym)):
             return None
         return curr, int(sem), shift, ym
+
+    def refresh_curriculums(self) -> None:
+        _sync_curriculum_combo(self.curriculum)
+        self._load_month()
 
     def _load_month(self, *_args) -> None:
         ctx = self._context()
@@ -4641,6 +4684,7 @@ class CMSWindow(QMainWindow):
         self.pages = {key: page_map[key] for key, _, _ in MODULES}
         self.dashboard = self.pages["dashboard"]
         self.dashboard.navigate.connect(self.navigate)
+        self.pages["curriculum"].data_changed.connect(self.refresh_curriculum_data)
 
         for key, page in self.pages.items():
             page.setObjectName("PageSurface")
@@ -4655,6 +4699,15 @@ class CMSWindow(QMainWindow):
             scroll.setWidget(page)
             self.stack.addWidget(scroll)
 
+    def refresh_curriculum_data(self) -> None:
+        """Keep curriculum, subject, and exam dropdowns synced across every module."""
+        self.pages["timetable"].refresh_curriculums()
+        self.pages["question_paper"].refresh_curriculums()
+        self.pages["co_entry"].refresh_curriculums()
+        self.pages["semester_marks"].refresh()
+        self.pages["attendance"].refresh_curriculums()
+        self.dashboard.refresh_summary()
+
     def navigate(self, key: str):
         if key not in self.pages:
             return
@@ -4664,8 +4717,17 @@ class CMSWindow(QMainWindow):
             self.dashboard.refresh_summary()
         elif key == "curriculum":
             self.pages["curriculum"].refresh()
+        elif key == "timetable":
+            self.pages["timetable"].refresh_curriculums()
+        elif key == "question_paper":
+            self.pages["question_paper"].refresh_curriculums()
         elif key == "co_entry":
+            self.pages["co_entry"].refresh_curriculums()
             self.pages["co_entry"].refresh_recorded_list()
+        elif key == "semester_marks":
+            self.pages["semester_marks"].refresh()
+        elif key == "attendance":
+            self.pages["attendance"].refresh_curriculums()
         elif key == "admission":
             self.pages[key].refresh()
         for item, btn in self.nav_buttons.items():
@@ -4721,10 +4783,10 @@ def apply_theme(app: QApplication):
     if hasattr(app.styleHints(), "setColorScheme"):
         app.styleHints().setColorScheme(Qt.ColorScheme.Light)
     font_family = _pick_ui_font()
-    app.setFont(QFont(font_family, 9))
+    app.setFont(QFont(font_family, 10))
     app.setStyleSheet(f"""
         * {{ font-family: "{font_family}"; }}
-        QWidget {{ color: #1E293B; font-size: 8.8pt; }}
+        QWidget {{ color: #1E293B; font-size: 10pt; }}
         QMainWindow, #AppShell, #MainArea, #PageScrollArea {{
             background: #E8ECF2;
         }}
@@ -4746,10 +4808,10 @@ def apply_theme(app: QApplication):
             font-size: 12.5pt; font-weight: 700;
             min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
         }}
-        #BrandName {{ color: #F1F5F9; font-size: 10.5pt; font-weight: 700; letter-spacing: 1.2px; }}
-        #BrandCaption {{ color: #8B9BB2; font-size: 6pt; font-weight: 600; letter-spacing: 0.8px; }}
+        #BrandName {{ color: #F1F5F9; font-size: 11.2pt; font-weight: 700; letter-spacing: 1.2px; }}
+        #BrandCaption {{ color: #8B9BB2; font-size: 7pt; font-weight: 600; letter-spacing: 0.8px; }}
         #NavGroupLabel {{
-            color: #64748B; font-size: 6.4pt; font-weight: 700;
+            color: #64748B; font-size: 7.4pt; font-weight: 700;
             letter-spacing: 1px; padding: 10px 8px 3px;
         }}
         QPushButton#NavButton {{
@@ -4757,7 +4819,7 @@ def apply_theme(app: QApplication):
             border: 1px solid transparent;
             border-left: 3px solid transparent;
             border-radius: 7px; text-align: left; padding: 7px 10px;
-            font-size: 8.6pt; font-weight: 500;
+            font-size: 9.8pt; font-weight: 500;
         }}
         QPushButton#NavButton:hover {{
             color: #FFFFFF; background: #263144;
@@ -4775,24 +4837,24 @@ def apply_theme(app: QApplication):
             border-bottom: 1px solid #D3DAE4;
         }}
         #Breadcrumb {{
-            color: #0F172A; font-size: 8.4pt; font-weight: 700; letter-spacing: 0.7px;
+            color: #0F172A; font-size: 9.6pt; font-weight: 700; letter-spacing: 0.7px;
         }}
-        #TopbarContext {{ color: #526071; font-size: 7.6pt; }}
+        #TopbarContext {{ color: #526071; font-size: 8.8pt; }}
         #TopbarHint {{
             color: #334969; background: #E3E8F0; border: 1px solid #CFD6E0;
-            border-radius: 11px; padding: 4px 10px; font-size: 7.4pt; font-weight: 600;
+            border-radius: 11px; padding: 4px 10px; font-size: 8.6pt; font-weight: 600;
         }}
         #DbStatus {{
             color: #CBD5E1; background: #242E3F; border: 1px solid #334155;
-            border-radius: 8px; padding: 8px 10px; font-size: 7.5pt; font-weight: 500;
+            border-radius: 8px; padding: 8px 10px; font-size: 8.6pt; font-weight: 500;
         }}
         #DbStatus[connected="true"] {{
             background: #202C3D; border-color: #2E4158;
         }}
 
-        #PageTitle {{ color: #0F172A; font-size: 16pt; font-weight: 700; letter-spacing: -0.2px; }}
-        #PageSubtitle, #Muted {{ color: #526071; font-size: 8.2pt; }}
-        #SectionTitle {{ color: #1E293B; font-size: 10.5pt; font-weight: 700; }}
+        #PageTitle {{ color: #0F172A; font-size: 17pt; font-weight: 700; letter-spacing: -0.2px; }}
+        #PageSubtitle, #Muted {{ color: #526071; font-size: 9.4pt; }}
+        #SectionTitle {{ color: #1E293B; font-size: 11.6pt; font-weight: 700; }}
 
         QFrame#DashboardHero {{
             background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
@@ -4828,23 +4890,23 @@ def apply_theme(app: QApplication):
         QFrame#ModuleCard:hover {{
             border-color: #94A3B8; background: #F4F6FA;
         }}
-        #CardTitle, #ModuleTitle {{ color: #0F172A; font-size: 10pt; font-weight: 700; }}
+        #CardTitle, #ModuleTitle {{ color: #0F172A; font-size: 11.2pt; font-weight: 700; }}
         #IconBadge {{
             background: #E4EAF2; border: 1px solid #CFD8E5; border-radius: 9px;
             min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
         }}
         #MetricLine {{
             color: #3E4C5E; background: #E8EDF4; border: 1px solid #D5DCE6;
-            border-radius: 7px; padding: 6px 9px; font-size: 7.5pt; font-weight: 500;
+            border-radius: 7px; padding: 6px 9px; font-size: 8.8pt; font-weight: 500;
         }}
         #StatusPill {{
             color: #2C5282; background: #E2EAF4; border: 1px solid #C5D4E8;
-            border-radius: 9px; padding: 3px 8px; font-size: 6.7pt; font-weight: 700;
+            border-radius: 9px; padding: 3px 8px; font-size: 7.6pt; font-weight: 700;
             letter-spacing: 0.4px;
         }}
         #PlannedPill {{
             color: #92400E; background: #F7ECCD; border: 1px solid #EBD494;
-            border-radius: 9px; padding: 3px 8px; font-size: 6.7pt; font-weight: 700;
+            border-radius: 9px; padding: 3px 8px; font-size: 7.6pt; font-weight: 700;
             letter-spacing: 0.4px;
         }}
 
@@ -4860,16 +4922,16 @@ def apply_theme(app: QApplication):
         }}
 
         #DialogPanel {{ background: #EBEEF3; border: 1px solid #D3DAE4; border-radius: 9px; }}
-        #DialogSection {{ color: #1E293B; background: #E1E6EE; border: 1px solid #CFD6E0; border-radius: 6px; padding: 5px 8px; font-weight: 600; font-size: 8.4pt; }}
-        #CoPillWarn {{ color: #92400E; background: #F9ECC7; border: 1px solid #E6C97B; border-radius: 9px; padding: 3px 8px; font-size: 7pt; font-weight: 700; }}
-        #WarnBanner {{ color: #8A4A0B; background: #F8F0D8; border: 1px solid #E5CF95; border-radius: 8px; padding: 8px 12px; font-size: 8.2pt; font-weight: 500; }}
-        #InfoBanner {{ color: #244775; background: #E1EBF7; border: 1px solid #BBD0EB; border-radius: 8px; padding: 8px 12px; font-size: 8.2pt; font-weight: 500; }}
-        #EmptyHint {{ color: #526071; background: #E9EDF3; border: 1px dashed #BFC8D6; border-radius: 8px; padding: 9px 12px; font-size: 8.2pt; }}
-        #FieldLabel {{ color: #3E4C5E; font-size: 7.8pt; font-weight: 600; }}
+        #DialogSection {{ color: #1E293B; background: #E1E6EE; border: 1px solid #CFD6E0; border-radius: 6px; padding: 5px 8px; font-weight: 600; font-size: 9.6pt; }}
+        #CoPillWarn {{ color: #92400E; background: #F9ECC7; border: 1px solid #E6C97B; border-radius: 9px; padding: 3px 8px; font-size: 8pt; font-weight: 700; }}
+        #WarnBanner {{ color: #8A4A0B; background: #F8F0D8; border: 1px solid #E5CF95; border-radius: 8px; padding: 8px 12px; font-size: 9.4pt; font-weight: 500; }}
+        #InfoBanner {{ color: #244775; background: #E1EBF7; border: 1px solid #BBD0EB; border-radius: 8px; padding: 8px 12px; font-size: 9.4pt; font-weight: 500; }}
+        #EmptyHint {{ color: #526071; background: #E9EDF3; border: 1px dashed #BFC8D6; border-radius: 8px; padding: 9px 12px; font-size: 9.4pt; }}
+        #FieldLabel {{ color: #3E4C5E; font-size: 9pt; font-weight: 600; }}
 
         QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QPlainTextEdit {{
             color: #1E293B; background: #F5F7FA; border: 1px solid #C5CDD9;
-            border-radius: 7px; padding: 5px 8px; min-height: 20px; font-size: 8.4pt;
+            border-radius: 7px; padding: 5px 8px; min-height: 22px; font-size: 9.6pt;
             selection-background-color: #CBDDF5; selection-color: #1E3A5F;
         }}
         QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QDateEdit:hover, QPlainTextEdit:hover {{
@@ -4889,7 +4951,7 @@ def apply_theme(app: QApplication):
         QComboBox QAbstractItemView {{
             color: #1E293B; background: #F4F6F9; border: 1px solid #BFC8D6;
             selection-background-color: #DFE7F2; selection-color: #1E3A5F;
-            padding: 3px; outline: 0; font-size: 8.4pt;
+            padding: 3px; outline: 0; font-size: 9.6pt;
         }}
         QSpinBox, QDoubleSpinBox {{ padding-right: 28px; }}
         QSpinBox::up-button, QDoubleSpinBox::up-button {{
@@ -4906,7 +4968,7 @@ def apply_theme(app: QApplication):
 
         QPushButton, QPushButton#ActionButton {{
             color: #2B394B; background: #F3F5F8; border: 1px solid #C3CCD9;
-            border-radius: 7px; padding: 6px 11px; font-weight: 600; font-size: 8.4pt; min-height: 18px;
+            border-radius: 7px; padding: 6px 12px; font-weight: 600; font-size: 9.6pt; min-height: 20px;
         }}
         QPushButton:hover, QPushButton#ActionButton:hover {{
             color: #0F172A; background: #E5EAF1; border-color: #94A3B8;
@@ -4944,9 +5006,9 @@ def apply_theme(app: QApplication):
             border-radius: 9px; padding: 3px;
         }}
         QTabBar::tab {{
-            color: #3E4C5E; background: transparent; padding: 7px 12px;
+            color: #3E4C5E; background: transparent; padding: 7px 14px;
             margin: 0 2px; border: 1px solid transparent; border-radius: 7px;
-            font-size: 8.4pt; font-weight: 600; min-width: 96px;
+            font-size: 9.6pt; font-weight: 600; min-width: 96px;
         }}
         QTabBar::tab:hover {{ color: #0F172A; background: #EEF1F6; border-color: #D0D7E2; }}
         QTabBar::tab:selected {{
@@ -4958,7 +5020,7 @@ def apply_theme(app: QApplication):
         }}
         QTabBar#AdmissionsTabs::tab {{
             min-width: 0px; padding: 6px 10px; margin: 0 2px;
-            font-size: 8pt; font-weight: 600; border-radius: 6px;
+            font-size: 9.2pt; font-weight: 600; border-radius: 6px;
         }}
         QTabBar::scroller {{ width: 26px; }}
         QTabBar QToolButton {{
@@ -4969,17 +5031,17 @@ def apply_theme(app: QApplication):
             color: #1E293B; background: #F5F7FA; alternate-background-color: #ECEFF4;
             border: 1px solid #CED5DF; border-radius: 8px; gridline-color: #DFE5EE;
             selection-background-color: #D5E1F0; selection-color: #0F172A; outline: 0;
-            font-size: 8.2pt;
+            font-size: 9.6pt;
         }}
         QTableWidget::item {{
-            min-height: 28px; padding: 4px 6px; border-bottom: 1px solid #E3E8F0;
+            min-height: 32px; padding: 5px 8px; border-bottom: 1px solid #E3E8F0;
         }}
         QTableWidget::item:hover {{ background: #E5EAF2; }}
         QHeaderView {{ background: #E2E7EE; border: 0; }}
         QHeaderView::section {{
             color: #334155; background: #E2E7EE; border: 0;
             border-right: 1px solid #D1D8E2; border-bottom: 1px solid #BFC8D6;
-            padding: 6px 5px; font-size: 7.7pt; font-weight: 700;
+            padding: 7px 8px; font-size: 9pt; font-weight: 700;
         }}
         QTableCornerButton::section {{
             background: #E2E7EE; border: 0;
@@ -4999,7 +5061,7 @@ def apply_theme(app: QApplication):
         QScrollBar::handle:horizontal:hover {{ background: #8B98AB; }}
         QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
 
-        QCheckBox {{ color: #2B394B; spacing: 7px; font-weight: 500; font-size: 8.3pt; }}
+        QCheckBox {{ color: #2B394B; spacing: 7px; font-weight: 500; font-size: 9.5pt; }}
         QCheckBox::indicator {{ width: 15px; height: 15px; }}
         QCheckBox::indicator:unchecked {{ background: #F5F7FA; border: 1.5px solid #8A98AC; border-radius: 4px; }}
         QCheckBox::indicator:unchecked:hover {{ border-color: #334969; }}
@@ -5007,11 +5069,11 @@ def apply_theme(app: QApplication):
 
         QProgressBar {{ color: #3E4C5E; background: #D7DEE8; border: 0; border-radius: 5px; text-align: center; min-height: 9px; }}
         QProgressBar::chunk {{ background: #334969; border-radius: 5px; }}
-        QStatusBar {{ color: #526071; background: #EEF1F5; border-top: 1px solid #D3DAE4; font-size: 7.6pt; }}
-        QToolTip {{ color: #F1F5F9; background: #1E293B; border: 1px solid #334155; padding: 5px 9px; border-radius: 6px; font-size: 7.8pt; }}
+        QStatusBar {{ color: #526071; background: #EEF1F5; border-top: 1px solid #D3DAE4; font-size: 8.8pt; }}
+        QToolTip {{ color: #F1F5F9; background: #1E293B; border: 1px solid #334155; padding: 5px 9px; border-radius: 6px; font-size: 9pt; }}
         QMenu {{
             background: #F1F4F8; border: 1px solid #BFC8D6; border-radius: 9px;
-            padding: 4px; font-size: 8.4pt;
+            padding: 4px; font-size: 9.6pt;
         }}
         QMenu::item {{
             color: #1E293B; padding: 6px 18px 6px 9px; border-radius: 6px; font-weight: 500;
