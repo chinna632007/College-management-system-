@@ -62,11 +62,10 @@ def parse_results_text(text: str, source_file: str = "") -> list[StudentResult]:
     matches = list(_PIN_RE.finditer(text))
     if not matches:
         return []
-    curriculum_match = _CURRICULUM_RE.search(text)
-    default_curriculum = (
-        curriculum_match.group(1).upper().replace("-", "")
-        if curriculum_match else ""
-    )
+    # Some layouts put the curriculum before each group, others inside each record.
+    header_layout = _CURRICULUM_RE.search(text, 0, matches[0].start()) is not None
+    curriculum = ""
+    previous_start = 0
     month_match = _MONTH_RE.search(text)
     default_session = " ".join(month_match.group(1).split()) if month_match else ""
     results: list[StudentResult] = []
@@ -76,11 +75,13 @@ def parse_results_text(text: str, source_file: str = "") -> list[StudentResult]:
         block = text[pin_match.start():block_end]
         name_match = _NAME_RE.search(block)
         name = " ".join(name_match.group(1).split()) if name_match else ""
-        curr_match = _CURRICULUM_RE.search(block)
-        curriculum = (
-            curr_match.group(1).upper().replace("-", "")
-            if curr_match else default_curriculum
-        )
+        if header_layout:
+            headers = _CURRICULUM_RE.finditer(text, previous_start, pin_match.start())
+            previous_start = pin_match.end()
+        else:
+            headers = _CURRICULUM_RE.finditer(block)
+        for header in headers:
+            curriculum = header.group(1).upper().replace("-", "")
         month = _MONTH_RE.search(block)
         session = " ".join(month.group(1).split()) if month else default_session
         subjects: list[SubjectMark] = []
@@ -110,19 +111,23 @@ def parse_results_pdf(path: str | Path) -> list[StudentResult]:
     return parse_results_text(text, pdf_path.name)
 
 
-def parse_results_paths(paths: Iterable[str | Path]) -> tuple[list[StudentResult], list[str]]:
-    """Parse PDF paths and folders (including nested folders), returning errors separately."""
+def collect_pdf_files(paths: Iterable[str | Path]) -> list[Path]:
+    """Resolve each selected PDF once, including files in nested folders."""
     pdf_files: list[Path] = []
     for item in paths:
         path = Path(item)
         if path.is_dir():
-            pdf_files.extend(path.rglob("*.pdf"))
+            pdf_files.extend(file for file in path.rglob("*.[pP][dD][fF]") if file.is_file())
         elif path.is_file() and path.suffix.lower() == ".pdf":
             pdf_files.append(path)
-    unique_files = sorted({p.resolve() for p in pdf_files})
+    return sorted({p.resolve() for p in pdf_files})
+
+
+def parse_results_paths(paths: Iterable[str | Path]) -> tuple[list[StudentResult], list[str]]:
+    """Parse PDF paths and folders (including nested folders), returning errors separately."""
     results: list[StudentResult] = []
     errors: list[str] = []
-    for path in unique_files:
+    for path in collect_pdf_files(paths):
         try:
             parsed = parse_results_pdf(path)
             if parsed:
@@ -223,9 +228,9 @@ def export_results_xlsx(
         for subject in subject_list:
             detail = details.get(subject.code, {}) if isinstance(details, dict) else {}
             values.extend([
-                detail.get("external", ""),
-                detail.get("internal", ""),
-                marks.get(subject.code, ""),
+                detail.get("external"),
+                detail.get("internal"),
+                marks.get(subject.code),
             ])
         values.extend([row["exam_session"], row["source_file"]])
         sheet.append(values)

@@ -45,6 +45,27 @@ class TestCMSWindow(unittest.TestCase):
     def tearDown(self):
         self.window.close()
 
+    def test_semester_change_invalidates_extracted_marks(self):
+        from semester_marks.store import StudentResult, SubjectMark
+
+        page = self.window.pages["semester_marks"]
+        page.selected_paths = ["result.pdf"]
+        student = StudentResult(
+            page.curriculum_combo.currentText(), "23010-CM-001", "Student", "Oct",
+            (SubjectMark(page.subjects[0].code, None, 0, None, "AB"),),
+        )
+        with patch("semester_marks.page.parse_results_paths", return_value=([student], [])):
+            page._process_files()
+        self.assertTrue(page.export_button.isEnabled())
+        self.assertEqual(page.table.rowCount(), 1)
+        self.assertEqual(page.table.item(0, 2).text(), "")
+        self.assertEqual(page.table.item(0, 3).text(), "0")
+        self.assertEqual(page.table.item(0, 4).text(), "AB")
+        page.semester_combo.setCurrentIndex(1)
+        self.assertFalse(page.export_button.isEnabled())
+        self.assertEqual(page.result_rows, [])
+        self.assertEqual(page.table.rowCount(), 0)
+
     def test_dashboard_is_initial_page(self):
         self.assertEqual(self.window.stack.currentIndex(), 0)
         self.assertIn("dashboard", self.window.pages)

@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
@@ -12,7 +9,7 @@ from PySide6.QtWidgets import (
 )
 
 from question_paper import list_master_subjects
-from .store import export_results_xlsx, map_student_marks, parse_results_paths
+from .store import collect_pdf_files, export_results_xlsx, map_student_marks, parse_results_paths
 
 
 class SemesterMarksPage(QWidget):
@@ -143,7 +140,15 @@ class SemesterMarksPage(QWidget):
         self.semester_combo.blockSignals(False)
         self._semester_changed()
 
+    def _clear_results(self):
+        self.result_rows = []
+        self.table.setRowCount(0)
+        self.table.setColumnCount(0)
+        self.export_button.setEnabled(False)
+        self.status_label.clear()
+
     def _semester_changed(self, *_):
+        self._clear_results()
         curriculum = self.curriculum_combo.currentText()
         try:
             semester = int(self.semester_combo.currentText())
@@ -159,7 +164,7 @@ class SemesterMarksPage(QWidget):
 
     def _select_pdfs(self):
         files, _ = QFileDialog.getOpenFileNames(
-            self, "Select student result PDFs", "", "PDF files (*.pdf)"
+            self, "Select student result PDFs", "", "PDF files (*.pdf *.PDF)"
         )
         if files:
             self.selected_paths = files
@@ -172,15 +177,11 @@ class SemesterMarksPage(QWidget):
             self._update_file_label()
 
     def _update_file_label(self):
-        count = 0
-        for item in self.selected_paths:
-            path = Path(item)
-            count += len(list(path.rglob("*.pdf"))) if path.is_dir() else 1
+        count = len(collect_pdf_files(self.selected_paths))
         self.files_label.setText(
             f"{count} PDF file(s) selected:\n" + "\n".join(self.selected_paths)
         )
-        self.result_rows = []
-        self.export_button.setEnabled(False)
+        self._clear_results()
 
     def _process_files(self):
         if not self.curriculum_combo.currentText() or not self.subjects:
@@ -189,6 +190,7 @@ class SemesterMarksPage(QWidget):
         if not self.selected_paths:
             QMessageBox.warning(self, "No PDFs", "Select one or more PDFs or a folder first.")
             return
+        self._clear_results()
         results, errors = parse_results_paths(self.selected_paths)
         if not results:
             detail = "\n".join(errors[:10]) or "No student result records were found."
@@ -229,7 +231,7 @@ class SemesterMarksPage(QWidget):
                     row["marks"].get(subject.code, ""),
                 ])
             for column_index, value in enumerate(values):
-                self.table.setItem(row_index, column_index, QTableWidgetItem(str(value)))
+                self.table.setItem(row_index, column_index, QTableWidgetItem("" if value is None else str(value)))
         self.export_button.setEnabled(bool(self.result_rows))
         summary = f"Extracted {len(self.result_rows)} student result(s), {len(self.subjects)} curriculum subject(s)."
         if errors:

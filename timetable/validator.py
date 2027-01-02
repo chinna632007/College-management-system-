@@ -250,7 +250,6 @@ def score_soft_preferences(
         return 0.0, {}
 
     slot_index = {s.id: idx for idx, s in enumerate(teachable_slots)}
-    day_order = {d.casefold(): idx for idx, d in enumerate(days)}
 
     # 1. Spread subjects across distinct days
     subj_days: dict[tuple[int, int], set[str]] = {}

@@ -7,6 +7,7 @@ from openpyxl import load_workbook
 from semester_marks.store import (
     StudentResult,
     SubjectMark,
+    collect_pdf_files,
     export_results_xlsx,
     map_student_marks,
     parse_results_text,
@@ -20,6 +21,16 @@ class Subject:
 
 
 class TestSemesterResultParsing(unittest.TestCase):
+    def test_nested_pdf_selection_counts_each_file_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            nested = Path(directory) / "nested"
+            nested.mkdir()
+            pdf = nested / "results.PDF"
+            pdf.touch()
+            (nested / "notes.txt").touch()
+            self.assertEqual(collect_pdf_files([directory]), [pdf.resolve()])
+            self.assertEqual(collect_pdf_files([directory, pdf]), [pdf.resolve()])
+
     def test_subject_suffix_matches_curriculum_code(self):
         self.assertEqual(subject_suffix("401"), "401")
         self.assertEqual(subject_suffix("CM-401"), "401")
@@ -53,6 +64,18 @@ CM-401 75 25
         self.assertEqual(len(parsed[0].subjects), 1)
         self.assertEqual(parsed[0].subjects[0].paper_code, "CM-401")
         self.assertEqual(parsed[0].subjects[0].total, 100.0)
+
+    def test_curriculum_header_belongs_to_following_students(self):
+        results = parse_results_text("""DIPLOMA C-20
+PIN 20010-CM-001
+Name FIRST
+DIPLOMA C-23
+PIN 23010-CM-002
+Name SECOND
+PIN 23010-CM-003
+Name THIRD
+""")
+        self.assertEqual([row.curriculum for row in results], ["C20", "C23", "C23"])
 
     def test_map_marks_by_subject_code_suffix(self):
         student = StudentResult(
@@ -89,7 +112,8 @@ CM-401 75 25
             self.assertEqual(values[headers.index("CM-401")], 100.0)
             self.assertEqual(values[headers.index("CM-401 External")], 75.0)
             self.assertEqual(values[headers.index("CM-401 Internal")], 25.0)
-            self.assertEqual(values[headers.index("CM-402")], "")
+            for header in ("CM-402 External", "CM-402 Internal", "CM-402"):
+                self.assertIsNone(values[headers.index(header)])
             workbook.close()
 
 

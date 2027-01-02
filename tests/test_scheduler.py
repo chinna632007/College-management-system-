@@ -11,7 +11,6 @@ from timetable.models import (
     FixedEvent,
     Room,
     ScheduledSession,
-    SoftPreferences,
     Subject,
     TimeSlot,
 )

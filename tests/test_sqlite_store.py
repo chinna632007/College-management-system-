@@ -59,7 +59,7 @@ class SQLiteStoreTests(unittest.TestCase):
         finally:
             conn.close()
 
-        store = self.make_store()
+        self.make_store()
 
         conn = sqlite3.connect(self.path)
         try:

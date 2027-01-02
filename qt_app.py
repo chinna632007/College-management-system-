@@ -6,8 +6,6 @@ import logging
 import html
 import re
 import sys
-import threading
-from datetime import time
 from pathlib import Path
 
 from PySide6.QtCore import (
@@ -21,7 +19,6 @@ from PySide6.QtCore import (
     QMarginsF,
 )
 from PySide6.QtGui import (
-    QAction,
     QFont,
     QColor,
     QIcon,
@@ -35,17 +32,15 @@ from PySide6.QtGui import (
     QTextDocument,
 )
 from PySide6.QtWidgets import (
-    QApplication, QAbstractSpinBox, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame,
+    QApplication, QAbstractSpinBox, QCheckBox, QComboBox, QFileDialog, QFrame,
     QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
-    QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QStackedWidget,
+    QPushButton, QScrollArea, QSpinBox, QStackedWidget,
     QTextBrowser,
     QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
-    QHeaderView, QSizePolicy, QAbstractItemView, QProgressBar, QStyle,
+    QHeaderView, QSizePolicy, QAbstractItemView, QStyle,
     QStyleOptionComboBox, QStyleOptionSpinBox,
-    QGraphicsDropShadowEffect,
 )
 
-from timetable.models import ScheduledSession
 from timetable.service import TimetableService
 from timetable.storage import SQLiteTimetableStore
 from db import check_connection, get_connection, get_db_path, load_env
